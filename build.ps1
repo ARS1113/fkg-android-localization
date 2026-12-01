@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds and signs the Android co-install test APK from the original 1.9.26 package.
+Builds and signs the Android co-install test APK from the original game package.
 .PARAMETER ToolsPath
 Directory with apktool.jar, android.jar, webkit.aar, d8.jar and apksig.jar.
 .PARAMETER WorkPath
@@ -14,7 +14,7 @@ param(
     [Parameter(Mandatory)][string]$WorkPath,
     [string]$OutputPath = (Join-Path $PSScriptRoot '../fkg-android'),
     [string]$SigningAlias = 'signing-key',
-    [string]$OutputApkName = '花騎士A-1.9.26-test.apk'
+    [string]$OutputApkName = '花騎士A-1.9.27-test.apk'
 )
 
 $ErrorActionPreference = 'Stop'

@@ -1,7 +1,9 @@
-"""Apply the Android localization hooks to a fresh Apktool decode of 1.9.26."""
+"""Apply the Android localization hooks to a fresh Apktool decode of the game."""
 
 import argparse
+import json
 from pathlib import Path
+import shutil
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -95,8 +97,12 @@ def package_locales(decoded, documents_zip):
     assets = decoded / "assets/fkg-localization"
     assets.mkdir(parents=True, exist_ok=True)
     web = PLUGIN / "web"
-    builder, localize, adapter = ((web / name).read_text(encoding="utf-8-sig").rstrip()
-                                  for name in ("build-catalog.js", "localize.js", "adapter.js"))
+    modules = json.loads((web / "runtime-order.json").read_text(encoding="utf-8"))
+    builder, *runtime, adapter = [(web / name).read_text(encoding="utf-8-sig").rstrip()
+                                 for name in ("build-catalog.js", *modules, "adapter.js")]
+    css = (web / "src/hooks/input-hint.css").read_text(encoding="utf-8-sig")
+    shutil.copyfile(web / "fonts/NotoSansSC.ttf", assets / "NotoSansSC.ttf")
+    shutil.copyfile(web / "fonts/OFL.txt", assets / "OFL.txt")
     guard = """(() => {
   if (location.origin !== "https://dugrqaqinbtcq.cloudfront.net" ||
       location.pathname !== "/product/ynnFQcGDLfaUcGhp/index.html") return;
@@ -105,8 +111,8 @@ def package_locales(decoded, documents_zip):
   window[marker] = true;
 
 """
-    runtime = f"{builder}\n\nfunction startLocalization() {{\n{localize}\n}}\n\n{adapter}\n"
-    (assets / "bootstrap.js").write_text(guard + runtime + "})();\n", encoding="utf-8")
+    bootstrap = "\n\n".join([guard, builder, *runtime, f"const inputHintCss = {json.dumps(css)};", adapter])
+    (assets / "bootstrap.js").write_text(bootstrap + "\n})();\n", encoding="utf-8")
     locales = PLUGIN / "Documents/locales"
     with ZipFile(documents_zip, "w", ZIP_DEFLATED) as output:
         for path in sorted(locales.rglob("*")):

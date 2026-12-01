@@ -30,6 +30,7 @@ public final class GameLocalization {
     private static final String PRODUCT = "/product/ynnFQcGDLfaUcGhp/";
     private static final String PAGE = PRODUCT + "index.html";
     private static final String CATALOG = PRODUCT + "__fkg_localization__/catalog.json";
+    private static final String FONT = PRODUCT + "__fkg_localization__/NotoSansSC.ttf";
     private static final Pattern STORY_PATH =
             Pattern.compile(PRODUCT + "assets/event/(?:[^/]+/)*([a-f0-9]{32}\\.bin)");
     private static final int MAX_SCRIPT_BYTES = 512 * 1024;
@@ -123,17 +124,28 @@ public final class GameLocalization {
                     headers, new ByteArrayInputStream(snapshot.catalog));
         }
         if (snapshot == null) return null;
+        if (FONT.equals(path)) {
+            try {
+                InputStream font = view.getContext().getAssets().open(LocaleFiles.ASSETS + "NotoSansSC.ttf");
+                return new WebResourceResponse("font/ttf", null, font);
+            } catch (java.io.IOException error) {
+                Log.w(TAG, "Bundled font unavailable", error);
+                return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                        Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+            }
+        }
         Matcher match = STORY_PATH.matcher(path);
         if (!match.matches()) return null;
         String file = match.group(1);
-        Uri story = snapshot.stories.get(file);
+        LocaleFiles.Story story = snapshot.stories.get(file);
         if (story == null) return null;
         try {
-            InputStream stream = view.getContext().getContentResolver().openInputStream(story);
+            InputStream stream = view.getContext().getContentResolver().openInputStream(story.document);
             if (stream == null) throw new FileNotFoundException(file);
             Map<String, String> headers = new HashMap<>();
             headers.put("Cache-Control", "no-store");
             headers.put("X-FKG-Localized-Story", "1");
+            if (story.main) headers.put("X-FKG-Main-Story", file);
             return new WebResourceResponse("application/octet-stream", null, 200, "OK",
                     headers, stream);
         } catch (Exception error) {

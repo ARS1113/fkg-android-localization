@@ -20,7 +20,9 @@ import org.json.JSONObject;
 
 final class LocaleFiles {
     static final String ASSETS = "fkg-localization/";
-    private static final String[] TEXT_FOLDERS = {"ui", "skills", "characters"};
+    private static final String[] TEXT_FOLDERS = {"ui", "skills", "characters", "voice-subtitles"};
+    private static final String MAIN_STORIES = "main and event story";
+    private static final String[] STORY_FOLDERS = {"character story", MAIN_STORIES};
     private static final Pattern STORY_NAME = Pattern.compile("[a-f0-9]{32}\\.bin");
     private static final int MAX_JSON_BYTES = 2 * 1024 * 1024;
 
@@ -40,6 +42,7 @@ final class LocaleFiles {
         ContentResolver resolver = context.getContentResolver();
         Map<String, String> root = list(resolver, tree, DocumentsContract.getTreeDocumentId(tree));
         String configId = root.get("config.json");
+        boolean voiceSubtitles = true;
         if (configId != null) {
             JSONObject config = readJson(resolver, tree, configId);
             Object enabled = config.opt("enabled");
@@ -47,6 +50,7 @@ final class LocaleFiles {
             if (config.has("enabled") && !Boolean.TRUE.equals(enabled)) {
                 throw new JSONException("config.json: enabled must be a boolean");
             }
+            voiceSubtitles = !Boolean.FALSE.equals(config.opt("voiceSubtitles"));
         }
 
         String language = root.get("zh-CN/");
@@ -56,7 +60,8 @@ final class LocaleFiles {
         if (ui == null) throw new FileNotFoundException("Missing zh-CN/ui and others");
 
         JSONObject folders = new JSONObject();
-        Map<String, Uri> stories = new LinkedHashMap<>();
+        folders.put("voiceSubtitles", voiceSubtitles);
+        Map<String, Story> stories = new LinkedHashMap<>();
         for (String folder : TEXT_FOLDERS) {
             JSONObject files = new JSONObject();
             String directory = folder.equals("ui") ? ui : directories.get(folder + "/");
@@ -71,13 +76,15 @@ final class LocaleFiles {
             }
             folders.put(folder, new JSONObject().put("json", files));
         }
-        for (Map.Entry<String, String> file : list(resolver, tree, directories.get("story/")).entrySet()) {
-            if (STORY_NAME.matcher(file.getKey()).matches()) {
-                Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, file.getValue());
-                try (InputStream stream = resolver.openInputStream(document)) {
-                    if (stream == null || stream.read() == -1) throw new IOException("Cannot read " + file.getKey());
+        for (String folder : STORY_FOLDERS) {
+            for (Map.Entry<String, String> file : list(resolver, tree, directories.get(folder + "/")).entrySet()) {
+                if (STORY_NAME.matcher(file.getKey()).matches()) {
+                    Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, file.getValue());
+                    try (InputStream stream = resolver.openInputStream(document)) {
+                        if (stream == null || stream.read() == -1) throw new IOException("Cannot read " + file.getKey());
+                    }
+                    stories.put(file.getKey(), new Story(document, MAIN_STORIES.equals(folder)));
                 }
-                stories.put(file.getKey(), document);
             }
         }
         return new Snapshot(folders.toString().getBytes(StandardCharsets.UTF_8), stories);
@@ -122,11 +129,21 @@ final class LocaleFiles {
         }
     }
 
+    static final class Story {
+        final Uri document;
+        final boolean main;
+
+        Story(Uri document, boolean main) {
+            this.document = document;
+            this.main = main;
+        }
+    }
+
     static final class Snapshot {
         final byte[] catalog;
-        final Map<String, Uri> stories;
+        final Map<String, Story> stories;
 
-        Snapshot(byte[] catalog, Map<String, Uri> stories) {
+        Snapshot(byte[] catalog, Map<String, Story> stories) {
             this.catalog = catalog;
             this.stories = stories;
         }
