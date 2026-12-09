@@ -87,9 +87,9 @@
       "source": "Google AI Studio Gemini 3.5 Transcribe · 120053-fkg_bootmypagetalk003.mp3"
     },
     "c/120053/fkg_finddoor001": {
-      "ja": "これ言っていいやつですか?やめといた方がいいやつですか?",
-      "zhCN": "这、这个是可以说的吗？还是不说比较好的那种？",
-      "source": "Google AI Studio Gemini 3.5 Transcribe · 120053-fkg_finddoor001.mp3"
+      "ja": "これ、行っていいやつですか……？やめといた方がいいやつですか……？",
+      "zhCN": "这个，可以进去吗……？还是别进去比较好……？",
+      "source": "游戏主数据 HIDDEN_DOOR_DISCOVERY · Google AI Studio Gemini 3.5 Transcribe · 120053-fkg_finddoor001.mp3"
     },
     "c/120053/fkg_findout001": {
       "ja": "あ、あの何か見つけちゃいました。",
@@ -213,7 +213,7 @@
     },
     "c/120053/fkg_autumn001": {
       "ja": "秋ですか?ベルガモットバレーに行ってみたいんですよね。景色が綺麗らしいですし食べ物も美味しいらしいですしあ、あと温泉旅行的なよし。今から貯金します。貯金の秋です。",
-      "zhCN": "秋天吗？我好想去佛手柑山谷看看啊！听说风景很美，东西也很好吃，啊，还有温泉旅行之类的……好！现在就开始攒钱，这就是攒钱之秋！",
+      "zhCN": "秋天吗？我好想去香柠檬谷看看啊！听说风景很美，东西也很好吃，啊，还有温泉旅行之类的……好！现在就开始攒钱，这就是攒钱之秋！",
       "source": "Google AI Studio Gemini 3.5 Transcribe · 120053-fkg_autumn001.mp3"
     },
     "c/120053/fkg_halloween001": {

@@ -96,6 +96,25 @@
   function installBattleText(game) {
     const battle = game?.scenedata?.SceneBattle;
 
+    ns.patchProto(game?.scenedata?.SceneResult?.BonusMissionCharacter, "onDownloadImageSprite",
+      "battle-result:bonus-stage-dialogue", (original) => function (...args) {
+        const result = original.apply(this, args);
+        if (this._isNZN) return result;
+        const id = Number(this._masterCharacteSkinId || this._voiceCharacterId);
+        const wrap = game.util?.StringUtil?.SpecifyNumberOfCharactersNewLine;
+        const columns = this.ONE_PER_LINE_WORDS_COUNT;
+        ns.api.markScopedText(this._message, (source) => {
+          const entries = ns.state.catalog?.characters.find(profile =>
+            profile.masterCharacterIds?.includes(id))?.bonusStageEntries;
+          if (!entries || !wrap || !(columns > 0)) return source;
+          for (const [ja, zh] of Object.entries(entries)) {
+            if (wrap(ja, columns) === source) return ja === zh ? source : wrap(zh, columns);
+          }
+          return source;
+        });
+        return result;
+      });
+
     const bossSuffix = / \[ボス\](?= HP:[0-9]+(?:\.[0-9]+)?%$|$)/u;
     for (const [type, method] of [
       [battle?.StatusBattleDialog, "clickStatusButton"],
@@ -128,10 +147,16 @@
       for (const index of [4, 5, 6, 8]) {
         const input = args[index];
         const output = translateBattleStat(input, index);
-        if (typeof output !== "string" || output === input || !ns.api.sameTags(input, output) ||
+        if (typeof output !== "string" || !ns.api.sameTags(input, output) ||
             ns.api.numbers(input) !== ns.api.numbers(output)) continue;
-        args[index] = output;
-        translated = true;
+        if (output !== input) {
+          args[index] = output;
+          translated = true;
+        } else if (ns.api.isChineseDisplay(output) &&
+            (battleEntry("battleStat", input) !== undefined ||
+              (index !== 8 && Object.hasOwn(ns.state.catalog.ui.entries, input)))) {
+          translated = true;
+        }
       }
       return translated ? withBattleRich(source => source, () => original.apply(this, args), true) : original.apply(this, args);
     });
@@ -143,7 +168,8 @@
         const field = names?.[key] && layout?.getText(names[key]);
         const width = field?.style?.wordWrapWidth;
         if (width > 0) ns.api.markScopedText(field, source =>
-          battleEntry("battleAutoResult", ns.api.normalize(source)) ?? source, [width, 44, true]);
+          battleEntry("battleAutoResult", ns.api.normalize(source)) ?? source, [width, 44, true], undefined, undefined,
+          (source, output) => ns.api.isChineseDisplay(output) && battleEntry("battleAutoResult", ns.api.normalize(source)) !== undefined);
       }
       return result;
     });
@@ -152,7 +178,8 @@
       for (const field of this._texts ?? []) {
         const width = field.style?.wordWrapWidth;
         if (width > 0) ns.api.markScopedText(field, source =>
-          battleEntry("battleStageAbility", ns.api.normalize(source)) ?? source, [width, 74]);
+          battleEntry("battleStageAbility", ns.api.normalize(source)) ?? source, [width, 74], undefined, undefined,
+          (source, output) => ns.api.isChineseDisplay(output) && battleEntry("battleStageAbility", ns.api.normalize(source)) !== undefined);
       }
       return result;
     });

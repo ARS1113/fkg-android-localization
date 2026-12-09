@@ -21,7 +21,11 @@
     const ns = window.__FKG_L10N__;
     const { channel, send } = ns.api;
     const catalog = buildCatalog(folders);
-    ns.config = Object.freeze({ voiceSubtitles: folders.voiceSubtitles !== false });
+    ns.config = Object.freeze({
+      voiceSubtitles: folders.voiceSubtitles !== false,
+      voiceSubtitleBoxOpacity: folders.voiceSubtitleBoxOpacity,
+      voiceSubtitleTextOpacity: folders.voiceSubtitleTextOpacity,
+    });
     const onCatalogRequest = (event) => {
       if (event.source !== window || event.origin !== location.origin ||
           event.data?.channel !== channel || event.data.type !== "catalog-request") return;

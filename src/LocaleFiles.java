@@ -20,7 +20,10 @@ import org.json.JSONObject;
 
 final class LocaleFiles {
     static final String ASSETS = "fkg-localization/";
-    private static final String[] TEXT_FOLDERS = {"ui", "skills", "characters", "voice-subtitles"};
+    private static final String[] TEXT_FOLDERS = {
+            "ui", "stages", "items", "equipment", "garden", "archive", "story-meta",
+            "flower-memory", "skills", "characters", "voice-subtitles"
+    };
     private static final String MAIN_STORIES = "main and event story";
     private static final String[] STORY_FOLDERS = {"character story", MAIN_STORIES};
     private static final Pattern STORY_NAME = Pattern.compile("[a-f0-9]{32}\\.bin");
@@ -42,15 +45,11 @@ final class LocaleFiles {
         ContentResolver resolver = context.getContentResolver();
         Map<String, String> root = list(resolver, tree, DocumentsContract.getTreeDocumentId(tree));
         String configId = root.get("config.json");
-        boolean voiceSubtitles = true;
-        if (configId != null) {
-            JSONObject config = readJson(resolver, tree, configId);
-            Object enabled = config.opt("enabled");
-            if (Boolean.FALSE.equals(enabled)) return null;
-            if (config.has("enabled") && !Boolean.TRUE.equals(enabled)) {
-                throw new JSONException("config.json: enabled must be a boolean");
-            }
-            voiceSubtitles = !Boolean.FALSE.equals(config.opt("voiceSubtitles"));
+        JSONObject config = configId == null ? new JSONObject() : readJson(resolver, tree, configId);
+        Object enabled = config.opt("enabled");
+        if (Boolean.FALSE.equals(enabled)) return null;
+        if (config.has("enabled") && !Boolean.TRUE.equals(enabled)) {
+            throw new JSONException("config.json: enabled must be a boolean");
         }
 
         String language = root.get("zh-CN/");
@@ -60,7 +59,11 @@ final class LocaleFiles {
         if (ui == null) throw new FileNotFoundException("Missing zh-CN/ui and others");
 
         JSONObject folders = new JSONObject();
-        folders.put("voiceSubtitles", voiceSubtitles);
+        folders.put("voiceSubtitles", !Boolean.FALSE.equals(config.opt("voiceSubtitles")));
+        for (String key : new String[] {"voiceSubtitleBoxOpacity", "voiceSubtitleTextOpacity"}) {
+            Object opacity = config.opt(key);
+            if (opacity instanceof Number) folders.put(key, opacity);
+        }
         Map<String, Story> stories = new LinkedHashMap<>();
         for (String folder : TEXT_FOLDERS) {
             JSONObject files = new JSONObject();

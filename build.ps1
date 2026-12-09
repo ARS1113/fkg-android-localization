@@ -14,7 +14,7 @@ param(
     [Parameter(Mandatory)][string]$WorkPath,
     [string]$OutputPath = (Join-Path $PSScriptRoot '../fkg-android'),
     [string]$SigningAlias = 'signing-key',
-    [string]$OutputApkName = '花騎士A-1.9.27-test.apk'
+    [string]$OutputApkName = '花騎士A-1.9.29-test.apk'
 )
 
 $ErrorActionPreference = 'Stop'

@@ -1,4 +1,6 @@
 {
   "enabled": true,
-  "voiceSubtitles": true
+  "voiceSubtitles": true,
+  "voiceSubtitleBoxOpacity": 50,
+  "voiceSubtitleTextOpacity": 100
 }

@@ -92,9 +92,9 @@
       "source": "Google AI Studio Gemini 3.5 Transcribe · 144417-fkg_bootmypagetalk003.mp3"
     },
     "c/144417/fkg_finddoor001": {
-      "ja": "たまたまなんですけど明るくしたら新しいルートを見つけられました。団長さん次第ですけどどうしますか?",
+      "ja": "たまたまなんですけど、明るくしたら新しいルートを見つけられました。団長さん次第ですけど、どうしますか？",
       "zhCN": "虽然只是碰巧，但我照亮周围后发现了一条新路线。全凭团长决定，您看怎么办？",
-      "source": "Google AI Studio Gemini 3.5 Transcribe · 144417-fkg_finddoor001.mp3"
+      "source": "游戏主数据 HIDDEN_DOOR_DISCOVERY · Google AI Studio Gemini 3.5 Transcribe · 144417-fkg_finddoor001.mp3"
     },
     "c/144417/fkg_findout001": {
       "ja": "光ってる方についてきてください。",
@@ -178,7 +178,7 @@
     },
     "c/144417/fkg_loginbonus": {
       "ja": "今日も1日お疲れ様です。どうぞこれをピカッと受け取っちゃってください。",
-      "zhCN": "今天一天也辛苦您了。来，请闪亮亮地收下这个吧！",
+      "zhCN": "今天忙了1天，辛苦您了。来，请闪亮亮地收下这个吧！",
       "source": "Google AI Studio Gemini 3.5 Transcribe · 144417-fkg_loginbonus.mp3"
     },
     "c/144417/fkg_newyear001": {

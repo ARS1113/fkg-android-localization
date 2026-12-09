@@ -1,5 +1,6 @@
 const coreUiFiles = ["layout.json", "interface.json", "character-menu.json", "equipment-menu.json", "additional-menus.json", "general-menus.json"];
 const storyFilename = /^[a-f0-9]{32}\.bin$/u;
+const dataFolders = ["stages", "items", "equipment", "garden", "archive", "story-meta", "flower-memory"];
 
 function entriesOf(value) {
   return Object.entries(value ?? {}).filter(([, text]) => typeof text === "string" && text.trim());
@@ -30,7 +31,7 @@ function valuesByName(files) {
 }
 
 function buildCatalog(folders) {
-  const files = folders.ui.json;
+  const files = Object.assign(Object.create(null), folders.ui?.json, ...dataFolders.map((name) => folders[name]?.json));
   const [layout, common, characterMenu, equipmentMenu, additionalMenus, generalMenus] = coreUiFiles.map((name) => files[name] ?? {});
   const extraUi = Object.fromEntries(Object.entries(files).filter(([name]) => !coreUiFiles.includes(name)));
   const ui = { ...common, entries: Object.create(null), patterns: [], richEntries: [], itemRichPatterns: [],

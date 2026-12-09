@@ -2,7 +2,57 @@
   "use strict";
   const ns = window.__FKG_L10N__;
 
+  function formatBookMaterialText(source, key, output) {
+    if (!key || !output || !ns.api.sameTags(key, output) || ns.api.numbers(key) !== ns.api.numbers(output)) return source;
+    return source.match(/^\s*/u)[0] + output + source.match(/\s*$/u)[0];
+  }
+
   function installBookProfile(game) {
+    const scene = game.scenes?.SceneWorkRoomBookProfile;
+    ns.patchProto(scene, "setStatus", "book-material:name", (original) => function (...args) {
+      const field = this._layouter.getText("characterNameText");
+      const master = this._targetBookCharacter?.Master;
+      if (field) {
+        const meta = ns.ensureMeta(field);
+        if (master?.IsMaterial?.()) {
+          delete meta.entity;
+          meta.scope = {
+            translate(source) {
+              const key = ns.api.normalize(source);
+              const item = game.masterdata.MasterData.Instance.MasterItemList.Get(master.ItemID);
+              const canonical = ns.api.normalize(item?.strName ?? key);
+              const output = ns.api.getItemTranslation(canonical) ??
+                ns.api.getItemTranslation(key) ?? ns.state.catalog?.character.entries[key];
+              return formatBookMaterialText(source, key, output);
+            },
+          };
+        } else {
+          meta.entity = "character";
+          delete meta.scope;
+        }
+        field.dirty = true;
+      }
+      return original.apply(this, args);
+    });
+    const materialIntroduction = {
+      translate(source) {
+        const key = ns.api.normalize(source);
+        const entries = ns.state.catalog?.ui.scopedEntries?.bookMaterialIntroduction;
+        const output = entries && Object.hasOwn(entries, key) ? entries[key] : undefined;
+        return formatBookMaterialText(source, key, output);
+      },
+    };
+    ns.patchProto(scene, "setIntroductionText", "book-material:introduction", (original) => function (...args) {
+      const field = this._layouter.getAutoCenteringText("introductionText");
+      const material = this._targetBookCharacter?.Master?.IsMaterial?.();
+      for (const node of [field, field?._textField]) {
+        if (!node) continue;
+        if (material) ns.ensureMeta(node).scope = materialIntroduction;
+        else if (ns.getMeta(node).scope === materialIntroduction) ns.clearMeta(node, "scope");
+      }
+      return original.apply(this, args);
+    });
+
     const prototype = game.scenes?.WorkRoomBookProfileListParameter?.prototype;
     const listName = game.consts?.components?.workroom_book_profile_detail?.list;
     if (typeof prototype?.createBase !== "function" || ns.hasPatch(prototype, "installBookProfile")) return;
@@ -26,14 +76,22 @@
   function installMaterialStorage(game) {
     const knight = game?.scenedata?.SceneKnight;
     const nameField = game?.consts?.components?.knight_detail_ref?.Name;
-    const titleScope = { translate(source) {
-      const name = ns.api.normalize(source);
-      const translated = ns.api.getItemTranslation(name);
-      if (translated && ns.api.sameTags(name, translated) && ns.api.numbers(name) === ns.api.numbers(translated)) {
-        return source.match(/^\s*/u)[0] + translated + source.match(/\s*$/u)[0];
-      }
-      return ns.api.isExplicitCharacterText(source) ? ns.api.transform(source) : source;
-    } };
+    const titleScope = {
+      translate(source) {
+        const name = ns.api.normalize(source);
+        const translated = ns.api.getItemTranslation(name);
+        if (translated && ns.api.sameTags(name, translated) && ns.api.numbers(name) === ns.api.numbers(translated)) {
+          return source.match(/^\s*/u)[0] + translated + source.match(/\s*$/u)[0];
+        }
+        return ns.api.isExplicitCharacterText(source) ? ns.api.transform(source) : source;
+      },
+      isLocalized(source, output) {
+        if (!ns.api.isChineseDisplay(output)) return false;
+        const name = ns.api.normalize(source);
+        return Boolean(ns.api.getItemTranslation(name)) ||
+          (ns.api.isExplicitCharacterText(source) && ns.api.transformDetailed(source).localized);
+      },
+    };
     const prepareDetailTitle = (detail, material) => {
       const field = detail.getText(nameField);
       if (!field) return;
@@ -174,10 +232,17 @@
       const bounds = meta.nativeWrap ?? scopedBounds ?? meta.bounds;
       if (bounds?.[0] > 0 && bounds[1] > 0) {
         const scope = ns.getMeta(field).scope;
-        const output = field.textStyles ? ns.api.translateRichText(source, field.textStyles) :
-          scope ? scope.translate(source) :
-            ns.api.transform(source, false, meta.bookProfile !== undefined, meta.garden === true, mode ?? null);
-        if (output !== source || ns.api.isTemplateOutput(source)) {
+        let localized = ns.api.hasTemplateOutput(source);
+        if (!localized) {
+          if (field.textStyles) localized = ns.api.translateRichText(source, field.textStyles) !== source;
+          else if (scope) {
+            const output = scope.translate(source);
+            localized = output !== source || Boolean(scope.isLocalized?.(source, output));
+          } else {
+            localized = ns.api.transformDetailed(source, false, meta.bookProfile !== undefined, meta.garden === true, mode ?? null).localized;
+          }
+        }
+        if (localized) {
           if (field.textStyles) ns.ensureMeta(field).richWrapWidth = bounds[0] - 4;
           else ns.ensureMeta(field).bounds = bounds;
           field.dirty = true;
@@ -218,7 +283,10 @@
       const preserve = (_, source) => !ns.state.skinReady || ns.api.untranslatedSkinIds.has(id) ||
         !ns.state.catalog.characters.some(({ baseName }) => baseName === owner) ? source : undefined;
       setSkinShopText(ownerField, preserve);
-      setSkinShopText(dressField, preserve);
+      setSkinShopText(dressField, (_, source) => {
+        if (preserve(_, source) !== undefined) return source;
+        return ns.api.translateCharacterSkinName(owner, source);
+      });
       setSkinShopText(layout.getText(fields.itemNumText), (_, source) => translateSkinShopPrice(source));
       const deadline = layout.getChildByName("limitedTimeText");
       if (deadline) {
@@ -227,6 +295,27 @@
       }
       return result;
     });
+
+    const iconBase = game.scenedata?.SceneCharacterDetail?.SkinChangeIconBase;
+    const iconFields = game.consts?.components?.skin_change_icon_base;
+    if (iconBase && iconFields) {
+      ns.patchProto(iconBase, "onLayouterCompleteAndImageComplete", "skin-change:text", (original) => function (...args) {
+        const result = original.apply(this, args);
+        const field = this._layouter?.getText?.(iconFields.textArea);
+        if (!field || !this._dressName) return result;
+        const skinId = this._skinData?.getSkinIds?.()?.[0];
+        const masterSkin = skinId !== undefined ? this._skinData?.getSkinCharaData?.(skinId)?.masterSkinCharacterData : undefined;
+        const owner = masterSkin ? game.masterdata?.MasterData?.Instance?.MasterCharacterList?.Get?.(masterSkin.CharacterID) : undefined;
+        const ownerName = owner?.Nickname ?? "";
+        const maxWidth = this._baseSprite?.width ? Math.max(160, Math.round(this._baseSprite.width - 24)) : 260;
+        ns.ensureMeta(field).bounds = [maxWidth, 44, true];
+        setSkinShopText(field, (_, source) => {
+          if (!ns.state.skinReady || !masterSkin || ns.api.untranslatedSkinIds.has(Number(masterSkin.ID))) return source;
+          return ns.api.translateCharacterSkinName(ownerName, source);
+        });
+        return result;
+      });
+    }
   }
 
   function installItemPackTitles(game) {
@@ -244,21 +333,30 @@
       const title = this._nameText?.children.at(-1);
       if (typeof source !== "string" || !title || !this._layout) return result;
 
-      const output = ns.state.skinReady || !ns.api.isSkinPackTitle(source) ? ns.api.transform(source, false) : source;
+      const transformed = ns.state.skinReady || !ns.api.isSkinPackTitle(source) ?
+        ns.api.transformDetailed(source, false) : { output: source, localized: false };
+      const output = transformed.output;
+      const localized = transformed.localized || ns.api.hasTemplateOutput(source);
       const curated = output !== source && localizedPackTitle;
       const heading = curated ? output.replace(/<br\s*\/?>/giu, "\n")
         .replace(/(联动纪念！)(?=\S)|(任命权礼包)(?=「)/u, "$1$2\n") : output;
-      const style = curated ? ns.api.useChineseFont(this._nameText.style.clone()) : this._nameText.style;
+      const styled = curated || (localized && ns.state.fontReady);
+      const style = styled ? ns.api.useChineseFont(this._nameText.style.clone()) : this._nameText.style;
       if (curated) style.lineHeight = Number(style.fontSize) + 2;
       const label = convert.convertHtml(heading, style);
-      if (curated) ns.api.preserveRichTagMetrics(label);
+      if (styled) ns.api.preserveRichTagMetrics(label);
       title.text = label.text;
       title.styles = label.styles;
       if (ns.api.untranslatedSkinText.has(ns.api.skinTextKey(source))) ns.ensureMeta(title).literal = true;
-      if (output !== source) ns.ensureMeta(title).localizedPopup = true;
+      if (localized) ns.ensureMeta(title).localizedPopup = true;
+      if (styled) {
+        ns.ensureMeta(title).confirmationLineHeight = curated
+          ? Number(style.fontSize) + 2
+          : (Number(this._nameText.style.lineHeight) || (Number(this._nameText.style.fontSize) + 4));
+      }
       title.dirty = true;
       // The template's title box extends to y=97, but the first item icons start at y=87.
-      ns.api.placeConfirmationRows([title], 149, 38, 83, 258, this._layout, !curated);
+      ns.api.placeConfirmationRows([title], 149, 38, 83, 258, this._layout, false);
       return result;
     });
 
@@ -269,15 +367,9 @@
       if (typeof source !== "string" || !caption?.style) return result;
       const output = ns.api.transform(source, false);
       const title = ns.api.stripTags(output).replace(/\s*\n\s*/gu, "") + " 详情";
-      if (output !== source && ns.state.catalog.ui.skinShop?.packIds?.includes(Number(schedule.packItemId))) {
-        setSkinShopText(caption, () => title);
-      } else {
-        caption.text = title;
-        ns.ensureMeta(caption).literal = true;
-        ns.api.useChineseFont(caption.style);
-      }
-      caption.dirty = true;
-      ns.api.placeConfirmationRows([caption], 0, -10, 25, 600);
+      setSkinShopText(caption, () => title);
+      ns.ensureMeta(caption).localizedPopup = true;
+      ns.api.placeConfirmationRows([caption], 0, -10, 25, 600, undefined, false);
       return result;
     });
   }
