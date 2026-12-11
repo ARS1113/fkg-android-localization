@@ -4,7 +4,7 @@
   const positions = {
     book: { x: 361, y: 478, width: 346, height: 105 },
     home: { right: 765, center: 568, y: 493, width: 340, height: 104 },
-    revisedHome: { right: 730, center: 430, y: 424 },
+    revisedHome: { right: 730, center: 430, y: 402 },
   };
 
   function resourceKey(url) {
