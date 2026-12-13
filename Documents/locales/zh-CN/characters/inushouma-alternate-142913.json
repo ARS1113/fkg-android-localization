@@ -31,6 +31,9 @@
   "bonusStageEntries": {
     "あっ、団長さん、隠し通路です……！わたし、こういうの見つけるのは、割と得意で……。": "啊，团长，是隐藏通道……！我还挺擅长发现这种地方的……"
   },
+  "loginBonusVoiceEntries": {
+    "c/142913/fkg_loginbonus": "啊，这个，听说是给团长的奖励。\n嘿嘿，团长受到夸奖，我也很开心。"
+  },
   "loginBonusReview": [
     {
       "clip": 10,
@@ -38,8 +41,8 @@
         142913000
       ],
       "audioResource": "c/142913/fkg_loginbonus",
-      "association": "candidate-base-fallback",
-      "status": "待确认皮肤语音回退",
+      "association": "client-resolved-audio",
+      "status": "客户端已确认语音回退，待核对游戏气泡",
       "candidate": {
         "ja": "あ、これ、団長さんにご褒美だそうです。えへへっ、団長さんが褒められると、わたしも嬉しいです。",
         "zhCN": "啊，这个，听说是给团长的奖励。\n嘿嘿，团长受到夸奖，我也很开心。"

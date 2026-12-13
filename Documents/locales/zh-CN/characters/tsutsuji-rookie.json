@@ -19,6 +19,9 @@
   "bonusStageEntries": {
     "寄り道しちゃいけないって、パパとママが……": "爸爸妈妈说过，路上不可以乱跑……"
   },
+  "loginBonusVoiceEntries": {
+    "c/134201/fkg_loginbonus": "这是送给团长大人的礼物！\n请收下吧！"
+  },
   "loginBonusEntries": {
     "団長様にプレゼントです！受け取ってください！": "这是送给团长大人的礼物！\n请收下吧！"
   },

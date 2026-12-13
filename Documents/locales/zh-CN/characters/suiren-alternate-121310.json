@@ -31,6 +31,9 @@
   "bonusStageEntries": {
     "どうやら隠されたステージのようです。ご主人様が進むなら、私も当然一緒に参りますよ？": "看来是个隐藏关卡呢。主人若要前往，我自然也会陪您一起去哦？"
   },
+  "loginBonusVoiceEntries": {
+    "c/121309/fkg_loginbonus": "您辛苦了，主人。请收下吧。\n这是给每天都在努力的主人的奖励。"
+  },
   "loginBonusReview": [
     {
       "clip": 6,
@@ -38,8 +41,8 @@
         121310000
       ],
       "audioResource": "c/121309/fkg_loginbonus",
-      "association": "candidate-base-fallback",
-      "status": "待确认皮肤语音回退",
+      "association": "client-resolved-audio",
+      "status": "客户端已确认语音回退，待核对游戏气泡",
       "candidate": {
         "ja": "お疲れ様です、ご主人様。どうぞ受け取ってください。日々頑張っているご主人様にご褒美です。",
         "zhCN": "您辛苦了，主人。请收下吧。\n这是给每天都在努力的主人的奖励。"

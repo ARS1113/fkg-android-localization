@@ -31,6 +31,9 @@
   "bonusStageEntries": {
     "討ち漏らした害虫がいたとは……不覚です。急いで片付けに行ってきますね。": "竟然还有漏网的害虫……是我疏忽了。我这就去收拾干净。"
   },
+  "loginBonusVoiceEntries": {
+    "c/121313/fkg_loginbonus": "这是今天发的物资。\n我只跟您说哦，是不是有点小气呀？\n明明可以给点更好的东西嘛。\n说着玩的，呵呵，您别当真。"
+  },
   "loginBonusReview": [
     {
       "clip": 7,
@@ -38,8 +41,8 @@
         121314000
       ],
       "audioResource": "c/121313/fkg_loginbonus",
-      "association": "candidate-base-fallback",
-      "status": "待确认皮肤语音回退",
+      "association": "client-resolved-audio",
+      "status": "客户端已确认语音回退，待核对游戏气泡",
       "candidate": {
         "ja": "こちら、本日の支給品です。ここだけの話ですけど、ちょっとケチくさいですよね？もうちょっといいものをくれてもいいのに。なーんて、ふふっ、冗談です。",
         "zhCN": "这是今天发的物资。\n我只跟您说哦，是不是有点小气呀？\n明明可以给点更好的东西嘛。\n说着玩的，呵呵，您别当真。"
