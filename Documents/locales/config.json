@@ -1,6 +1,10 @@
 {
+  "_enabled": "汉化总开关：true 开启汉化，false 关闭全部汉化（恢复日文原版）",
   "enabled": true,
+  "_voiceSubtitles": "语音字幕开关：true 开启首页与图鉴语音字幕，false 关闭",
   "voiceSubtitles": true,
+  "_voiceSubtitleBoxOpacity": "语音字幕框背景不透明度（0 到 100，默认 50）",
   "voiceSubtitleBoxOpacity": 50,
+  "_voiceSubtitleTextOpacity": "语音字幕文字不透明度（0 到 100，默认 100）",
   "voiceSubtitleTextOpacity": 100
 }
