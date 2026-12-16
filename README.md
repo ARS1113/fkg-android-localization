@@ -82,6 +82,7 @@ Documents/
 
 ## 同步与更新记录
 
+- **2026-12-16（第三版）**：根据游戏 SP 布局与 `Platform.isPCHTML5` 分支源码，统一修正安卓（SP）专属文字排版边界（覆盖交换所卡片标题与说明、编队技能名与技能说明、编队能力详情、角色进化确认、抽卡阵容与概率说明、强化确认提示、鲸鱼艇系列界面以及礼物箱 SP 主标题自动缩字）。
 - **2026-12-16（第二版）**：同步 PC 提交 `19c40c3`，修正交换所兑换期限模板并补齐团长辅佐任命权详情（更新 `items/item-exchanges.json`、`ui and others/item-dialogs.json`）；本次无运行时代码变动。
 - **2026-12-16（v0.5.10）**：同步 PC 版 **0.5.10**（提交 `4dc5db7`），修复战斗信息栏与状态弹窗中己方角色与敌人名称漏译，并将图鉴长语音字幕框最大高度上限提升至 `200px`（完整保留安卓新版首页字幕框 `y = 402` 位置及其他专有适配）。
 - **2026-12-15（第二版）**：同步 PC 版长语音字幕排版优化（图鉴字幕框支持动态扩高、字号下探至 12px 及多行左对齐，完整保留安卓新版首页字幕框 `y = 402` 位置），并修订 18 份语音字幕与 7 份角色词库。
@@ -106,11 +107,12 @@ Documents/
 ### 从 PC 版同步时的维护要点
 
 - `Documents/locales/zh-CN/` 应与 PC 仓库 `locales/zh-CN/` 保持逐文件一致；`Documents/locales/config.json` 为安卓独有配置，切勿被覆盖删除。
-- `web/src/` 中以下 4 个文件包含安卓专有改动，从 PC 版同步代码时需保留对应适配：
+- `web/src/` 中以下 5 个文件包含安卓专有改动，从 PC 版同步代码时需保留对应适配：
   1. `web/src/core/bootstrap.js`（装备素材出售/合成排序键回退）
-  2. `web/src/hooks/menus.js`（手机端排序/筛选按钮与礼物箱排序弹窗适配）
-  3. `web/src/hooks/story.js`（通过 `X-FKG-Localized-Story` / `X-FKG-Main-Story` 响应头识别本地剧情）
-  4. `web/src/hooks/voice-subtitles.js`（安卓新版首页字幕框 `revisedHome.y = 402`）
+  2. `web/src/hooks/layouter.js`（安卓 SP 专属文字边界覆盖与礼物箱 SP 主标题缩字）
+  3. `web/src/hooks/menus.js`（手机端排序/筛选按钮与礼物箱排序弹窗适配）
+  4. `web/src/hooks/story.js`（通过 `X-FKG-Localized-Story` / `X-FKG-Main-Story` 响应头识别本地剧情）
+  5. `web/src/hooks/voice-subtitles.js`（安卓新版首页字幕框 `revisedHome.y = 402`）
 - 若 PC 端 `background.js` 中的 `buildCatalog` 或 `manifest.json` 脚本加载顺序有变更，需同步更新 `web/build-catalog.js` 与 `web/runtime-order.json`。
 
 ### 自行构建 APK

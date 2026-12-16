@@ -214,6 +214,43 @@
         });
       }
     }
+    // Android SP layout overrides derived from SP layout JSON & game Platform.isPCHTML5 branches.
+    if (!game.system?.Platform?.isPCHTML5) {
+      for (const [layout, fields] of Object.entries({
+        exchange_item_list: { Name: [251, 33, true], Description: [186, 46] },
+        knight_party_detail_ability_item: { AbilityDetailText: [560, 50] },
+        knight_char_evolution_confirm: { CharNameIsOnDressName: [189, 62] },
+        gacha_lineup: { StatusLvMax: [318, 29, true] },
+        gacha_lineup_provision_rate: { ProbabilityAttentionText: [377, 67] },
+        dialog_synthesis: { Caution1: [450, 30, true], Caution2: [440, 40] },
+      })) {
+        for (const [field, bounds] of Object.entries(fields)) register(layout, field, { bounds });
+      }
+      for (const [field, bounds] of Object.entries({
+        SkillNameText: [316, 25, true],
+        SkillDescription: [501, 56],
+      })) {
+        register("knight_party_detail_skill_equip_item", field, {
+          bounds,
+          skill: { bounds, description: /description$/iu.test(field), title: false },
+        });
+      }
+      for (const [layout, fields] of Object.entries({
+        whale_party_status_display: { MaterialText: [69, 30, true] },
+        whale_cruiser_organize: { mySetName: [202, 34, true] },
+        whale_party_organization: { ConstTitle: [192, 40, true] },
+        whale_cruiser_development_details: {
+          DetailedNote: [236, 71], SkillExpText: [517, 81],
+          PossessionItemNameText: [169, 30, true], CostText: [146, 28, true],
+        },
+        whale_cruiser_details_of_ability: {
+          Ability0: [441, 60], Ability1: [441, 60], Ability2: [441, 60], Ability3: [441, 60],
+          AbilityMini0: [441, 38], AbilityMini1: [441, 38], AbilityMini2: [441, 38], AbilityMini3: [441, 38],
+        },
+      })) {
+        for (const [field, bounds] of Object.entries(fields)) register(layout, field, { bounds, whaleBounds: bounds });
+      }
+    }
     for (const [layout, fields] of Object.entries({
       knight_detail_ref: ['Name','DressName'],
       workroom_book_profile: ['characterNameText','dressNameText'],
@@ -344,6 +381,13 @@
     }
     ns.patchProto(ui?.PresentListParameter, "create", "present-dates", (original) => function (...args) {
       const row = original.apply(this, args);
+      if (!game.system?.Platform?.isPCHTML5) {
+        const main = row?.getChildByName?.(list?.TEXT_MAIN);
+        if (main && typeof main.text === "string" && main.text.trim()) {
+          ns.ensureMeta(main).bounds = [460, 30, true];
+          main.dirty = true;
+        }
+      }
       const field = row?.getChildByName?.(list?.TEXT_SUB_B);
       if (field && ns.api.translatePresentDate(field.text) !== field.text) {
         const width = game.system?.Platform?.isPCHTML5 ? this.WORDWRAPWIDTH_PC : this.WORDWRAPWIDTH_SP;
