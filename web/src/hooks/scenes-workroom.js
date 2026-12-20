@@ -385,7 +385,7 @@
     const labelName = game?.consts?.components?.exchange_lineup_base?.Text2;
     if (!labelName) return;
     const nativeText = new WeakMap();
-    const bounds = [401, 29, true];
+    const bounds = game.system?.Platform?.isPCHTML5 ? [401, 29, true] : [784, 29, true];
     ns.patchProto(scene, "updateExchangeItemSource", "exchange-source-text:updateExchangeItemSource", (original) => function (...args) {
       const layout = this._layouter;
       const label = layout?.children.find((field) => field.name === labelName && !field.textStyles);

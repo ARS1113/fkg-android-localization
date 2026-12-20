@@ -82,6 +82,7 @@ Documents/
 
 ## 同步与更新记录
 
+- **2026-12-20（第二版）**：同步 PC 本地小更新（鲸鱼艇技能名 `whale` 标记、英文技能名支持 `・` 及 `text-templates.json` / `whale-cruiser.json` 词库），并补齐其余 3 处安卓（SP）专属排版修正：购买华灵石顶部有效期文字改按 SP 坐标 `(568, 58, 376, 24)` 定位以消除与「注意事項」按钮重叠，交换所顶部来源提示放宽至 SP 通栏宽度 `784px`，编队能力行宽度同步收敛至 SP `560px`。
 - **2026-12-20（v0.6.0）**：同步 PC 版 **0.6.0**（提交 `807d7fa`），升级全套运行时与词库：
   - 同步 `build-catalog.js` 新增的 `itemDialogTemplates`、`templateArguments`、`contextualTemplates` 模板字段及 17 份运行时脚本，优化兑换/出售/精炼弹窗的模板化匹配、世界探索/礼包详情/装备预览道具识别、战斗技能名与弹窗原版渲染保护。
   - 同步精简并校对 800 份词库（792 份角色资料、5 份界面、装备/庭园/技能各 1 份，外置词库保持 1,352 份）。
@@ -113,12 +114,15 @@ Documents/
 ### 从 PC 版同步时的维护要点
 
 - `Documents/locales/zh-CN/` 应与 PC 仓库 `locales/zh-CN/` 保持逐文件一致；`Documents/locales/config.json` 为安卓独有配置，切勿被覆盖删除。
-- `web/src/` 中以下 5 个文件包含安卓专有改动，从 PC 版同步代码时需保留对应适配：
+- `web/src/` 中以下 8 个文件包含安卓专有改动，从 PC 版同步代码时需保留对应适配：
   1. `web/src/core/bootstrap.js`（装备素材出售/合成排序键回退）
-  2. `web/src/hooks/layouter.js`（安卓 SP 专属文字边界覆盖与礼物箱 SP 主标题缩字）
-  3. `web/src/hooks/menus.js`（手机端排序/筛选按钮与礼物箱排序弹窗适配）
-  4. `web/src/hooks/story.js`（通过 `X-FKG-Localized-Story` / `X-FKG-Main-Story` 响应头识别本地剧情）
-  5. `web/src/hooks/voice-subtitles.js`（安卓新版首页字幕框 `revisedHome.y = 402`）
+  2. `web/src/hooks/dialogs.js`（购买华灵石顶部 `expiration_text` 的 SP 坐标定位）
+  3. `web/src/hooks/layouter.js`（安卓 SP 专属文字边界覆盖与礼物箱 SP 主标题缩字）
+  4. `web/src/hooks/menus.js`（手机端排序/筛选按钮与礼物箱排序弹窗适配）
+  5. `web/src/hooks/scenes-knight.js`（编队能力行 `installPartyAbilityRows` 的 SP 宽度 `560`）
+  6. `web/src/hooks/scenes-workroom.js`（交换所顶部来源提示 `exchange_lineup_base.Text2` 的 SP 宽度 `784`）
+  7. `web/src/hooks/story.js`（通过 `X-FKG-Localized-Story` / `X-FKG-Main-Story` 响应头识别本地剧情）
+  8. `web/src/hooks/voice-subtitles.js`（安卓新版首页字幕框 `revisedHome.y = 402`）
 - 若 PC 端 `background.js` 中的 `buildCatalog` 或 `manifest.json` 脚本加载顺序有变更，需同步更新 `web/build-catalog.js` 与 `web/runtime-order.json`。
 
 ### 自行构建 APK

@@ -291,7 +291,7 @@
     const knight = game?.scenedata?.SceneKnight;
     const ability = knight?.KnightPartyDetailAbilityListItemBase;
     const detailField = game?.consts?.components?.knight_party_detail_ability_item?.AbilityDetailText;
-    const bounds = [590, 50];
+    const bounds = game.system?.Platform?.isPCHTML5 ? [590, 50] : [560, 50];
     ns.patchProto(ability, "createAbilityIconList", "party-ability-original", (original) => function (...args) {
       if (!keepOriginalPartyCharacter(this)) return original.apply(this, args);
 

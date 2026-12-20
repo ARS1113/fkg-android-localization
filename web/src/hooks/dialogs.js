@@ -337,7 +337,8 @@
           const expiration = this._expiration;
           const days = /^華霊石\(有償\)の利用期限は\s*購入から(\d+)日です$/u.exec(expiration?.text ?? "");
           if (days) expiration.text = ns.api.template("dmmExpiration", days[1]);
-          ns.api.placeUtilityText(expiration, 371, 41, 201, 39, "left");
+          if (game.system?.Platform?.isPCHTML5) ns.api.placeUtilityText(expiration, 371, 41, 201, 39, "left");
+          else ns.api.placeUtilityText(expiration, 568, 58, 376, 24, "left");
           return result;
         };
       }
