@@ -292,12 +292,13 @@
   }
 
   function translateStageEnemy(source, raidBattle = false) {
-    const names = ns.state.catalog?.ui.scopedEntries?.stageEnemy;
+    const scoped = ns.state.catalog?.ui.scopedEntries;
     const match = /^(Lv\.?[ 　]*(?:[0-9０-９]+|\?\?|？？)[ 　]*)([^<>\r\n]+)$/iu.exec(source);
     if (!match) return source;
     const name = match[2].trimEnd();
     const output = raidBattle ? translateRaidBossName(name) :
-      names && Object.hasOwn(names, name) ? names[name] : undefined;
+      (scoped?.stageEnemy && Object.hasOwn(scoped.stageEnemy, name) ? scoped.stageEnemy[name] :
+      scoped?.insectBookName && Object.hasOwn(scoped.insectBookName, name) ? scoped.insectBookName[name] : undefined);
     return output && ns.api.numbers(name) === ns.api.numbers(output) && ns.api.sameTags(name, output) ?
       match[1] + match[2].replace(name, () => output) : source;
   }

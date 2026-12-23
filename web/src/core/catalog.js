@@ -83,8 +83,17 @@
             if (!ns.api.tags(key).length) addUnambiguous(index, ns.api.compact(key.normalize("NFKC")), value);
           }
         }
+        const loginVoices = new Map();
         const exact = new Map();
         for (const profile of characters) {
+          // Index definitions only. References and review notes never create resources.
+          if (profile.baseName && profile.loginBonusVoiceEntries) {
+            const voices = loginVoices.get(profile.baseName) ?? new Map();
+            for (const [key, line] of Object.entries(profile.loginBonusVoiceEntries)) {
+              if (typeof line === "string" && line.trim()) addUnambiguous(voices, key, line);
+            }
+            loginVoices.set(profile.baseName, voices);
+          }
           profile.names = Array.isArray(profile.names) ? profile.names.filter((name) => typeof name === "string" && name) : [];
           character.names.push(...profile.names);
           for (const name of profile.names) addUnambiguous(character.nameLabels, ns.api.compact(name.normalize("NFKC")), profile.displayName);
@@ -138,9 +147,13 @@
         for (const [key, row] of abilities) if (row) richEntries.set(key, row);
         const voiceWasPending = ns.state.voiceSubtitles === undefined;
         if (voiceWasPending) ns.state.voiceSubtitles = voiceSubtitles ?? {};
-        ns.state.catalog = { ui, characters, character, characterMenu, equipmentMenu, additionalMenus, generalMenus, flowerMemory,
+        const storySpeakers = Object.create(null);
+        for (const {files,names} of message.storySpeakerGroups ?? []) {
+          for (const file of files) storySpeakers[file] = names;
+        }
+        ns.state.catalog = { ui, characters, character, loginVoices, characterMenu, equipmentMenu, additionalMenus, generalMenus, flowerMemory,
           voiceSubtitles: ns.state.voiceSubtitles,
-          storySpeakers: message.storySpeakers,
+          storySpeakers,
           richEntries };
         ns.state.storyRedirectStatus = message.storyRedirectStatus;
         if (voiceWasPending) {

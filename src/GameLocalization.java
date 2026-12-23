@@ -32,7 +32,7 @@ public final class GameLocalization {
     private static final String CATALOG = PRODUCT + "__fkg_localization__/catalog.json";
     private static final String FONT = PRODUCT + "__fkg_localization__/NotoSansSC.ttf";
     private static final Pattern STORY_PATH =
-            Pattern.compile(PRODUCT + "assets/event/(?:[^/]+/)*([a-f0-9]{32}\\.bin)");
+            Pattern.compile(PRODUCT + "(assets/event/(?:[a-zA-Z0-9_-]+/)*([a-f0-9]{32}\\.bin))");
     private static final int MAX_SCRIPT_BYTES = 512 * 1024;
     private static final Map<WebView, State> STATES = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -136,20 +136,23 @@ public final class GameLocalization {
         }
         Matcher match = STORY_PATH.matcher(path);
         if (!match.matches()) return null;
-        String file = match.group(1);
-        LocaleFiles.Story story = snapshot.stories.get(file);
+        String relativePath = match.group(1);
+        String remoteFile = match.group(2);
+        LocaleFiles.Story story = snapshot.storiesByPath.get(relativePath);
+        if (story == null) story = snapshot.fallbackStoriesByName.get(remoteFile);
         if (story == null) return null;
         try {
             InputStream stream = view.getContext().getContentResolver().openInputStream(story.document);
-            if (stream == null) throw new FileNotFoundException(file);
+            if (stream == null) throw new FileNotFoundException(story.localFile);
             Map<String, String> headers = new HashMap<>();
             headers.put("Cache-Control", "no-store");
             headers.put("X-FKG-Localized-Story", "1");
-            if (story.main) headers.put("X-FKG-Main-Story", file);
+            headers.put("X-FKG-Story-File", story.localFile);
+            if (story.main) headers.put("X-FKG-Main-Story", story.localFile);
             return new WebResourceResponse("application/octet-stream", null, 200, "OK",
                     headers, stream);
         } catch (Exception error) {
-            Log.w(TAG, "Localized story unavailable: " + file, error);
+            Log.w(TAG, "Localized story unavailable: " + relativePath + " -> " + story.localFile, error);
             MAIN.post(() -> {
                 if (state.snapshot != snapshot || state.reportedStoryFailure) return;
                 state.reportedStoryFailure = true;

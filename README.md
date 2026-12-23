@@ -69,7 +69,8 @@ Documents/
       equipment/                # 装备与附魔
       garden/                   # 庭园装扮、家具与害虫图鉴
       archive/                  # 执务室标题、梗概、用语集、调查报告与季节寄语卡
-      story-meta/               # 剧情路径索引与主线/活动说话人映射
+      story-meta/               # 剧情路径索引（含同源异名共享映射）与剧情界面译文
+        speakers/               # 两个剧情目录的文件级说话人映射（支持多级子目录）
       flower-memory/            # 花之记忆卡片与能力
       skills/                   # 通用战斗技能、状态与能力关键词
       characters/               # 角色资料、技能专用说明与专属装备
@@ -82,6 +83,10 @@ Documents/
 
 ## 同步与更新记录
 
+- **2026-12-24**：同步 PC 本地更新并完成安卓 Java/Web 架构专有适配（升级时请务必先移出旧 `Documents/locales/zh-CN` 再放入新版，并覆盖安装新 APK）：
+  - **Java 层适配**：`LocaleFiles.java` 支持递归扫描 `story-meta/speakers/**` 多级子目录，按 `story-paths.json` 执行与 PC `story-paths.js` 等价的路径校验与同源异名共享剧情路由；`GameLocalization.java` 按精确路径优先、未登记文件名回退拦截剧情，并对两个剧情目录统一返回 `X-FKG-Story-File: <本地文件名>` 响应头。
+  - **Web 层适配**：`build-catalog.js` 切换为 `storySpeakerGroups` 协议，`story.js` 通过 `X-FKG-Story-File` 为角色剧情（含 44 份合并共享剧情）与主线/活动剧情统一启用文件级说话人映射；同步登录奖励气泡（`loginVoices` / `loginBonusVoiceRef`）、虫图鉴敌人回退、共享皮肤奖励台词与皮肤商店判定，并保留全部安卓 SP 排版与专有适配。
+  - **词库同步**：外置 `zh-CN` 累计 **1,656** 份（931 份角色资料、531 份本地剧情 BIN + 32 组异名共享映射、12 份 `story-meta/speakers/**` 说话人表、110 份 / 6,999 条语音字幕），移除 44 份已合并重复剧情 BIN 与 2 份旧 `story-meta` 文件。
 - **2026-12-21（v0.6.1）**：同步 PC 版 **0.6.1**（提交 `73b7def`，适配游戏 1.611.0 跨年温泉活动）：
   - 补齐「悠闲自在的跨年温泉」活动关卡、任务、道具、兑换券与礼包文本，清理失效圣诞任务条件，修订 17 份现有词库。
   - 新增 36 份角色资料（累计 **917** 份）、112 份角色剧情与 9 份跨年活动剧情（累计 **458** 份剧情译包）以及 42 份语音字幕文件（累计 105 份 / **6,631** 条语音字幕），外置 `zh-CN` 累计 **1,552** 份。
@@ -125,7 +130,7 @@ Documents/
   4. `web/src/hooks/menus.js`（手机端排序/筛选按钮与礼物箱排序弹窗适配）
   5. `web/src/hooks/scenes-knight.js`（编队能力行 `installPartyAbilityRows` 的 SP 宽度 `560`）
   6. `web/src/hooks/scenes-workroom.js`（交换所顶部来源提示 `exchange_lineup_base.Text2` 的 SP 宽度 `784`）
-  7. `web/src/hooks/story.js`（通过 `X-FKG-Localized-Story` / `X-FKG-Main-Story` 响应头识别本地剧情）
+  7. `web/src/hooks/story.js`（通过 `X-FKG-Localized-Story` / `X-FKG-Story-File` 响应头识别本地剧情与共享译件文件名）
   8. `web/src/hooks/voice-subtitles.js`（安卓新版首页字幕框 `revisedHome.y = 402`）
 - 若 PC 端 `background.js` 中的 `buildCatalog` 或 `manifest.json` 脚本加载顺序有变更，需同步更新 `web/build-catalog.js` 与 `web/runtime-order.json`。
 
