@@ -89,9 +89,7 @@ function buildCatalog(folders) {
   for (const [source, text] of Object.entries(ui.equipmentLevelBases)) {
     if (!Object.hasOwn(ui.materialEntries, source)) ui.materialEntries[source] = text;
   }
-  const characters = valuesByName(folders.characters?.json ?? {}).filter((file) =>
-    typeof file.baseName === "string" && file.baseName.trim() &&
-    typeof file.variant === "string" && typeof file.displayName === "string" && file.displayName.trim());
+  const characters = FKGLocaleSchema.extractCharactersFromFiles(folders.characters?.json ?? {});
   ui.patterns.push(...characters.flatMap((file) => rowsOf(file.patterns, "patterns")));
   ui.worldSearch = files["world-search.json"]?.worldSearch;
   ui.enchant = files["equipment-enchant.json"]?.enchant;
@@ -141,14 +139,7 @@ function buildCatalog(folders) {
   ui.missions = { entries: Object.fromEntries(entriesOf(missions?.missionEntries)),
     rewards: Object.fromEntries(entriesOf(missions?.missionRewardEntries)),
     patterns: rowsOf(missions?.missionPatterns, "missionPatterns") };
-  const voiceSubtitles = Object.create(null);
-  for (const file of valuesByName(folders["voice-subtitles"]?.json ?? {})) {
-    for (const [resource, line] of Object.entries(file.voices ?? {})) {
-      if (!/^[cf]\/[1-9]\d*\/[a-z0-9_]+$/u.test(resource) || typeof line?.zhCN !== "string" || !line.zhCN.trim()) continue;
-      voiceSubtitles[resource] = Object.hasOwn(voiceSubtitles, resource) && voiceSubtitles[resource] !== line.zhCN
-        ? undefined : line.zhCN;
-    }
-  }
+  const voiceSubtitles = FKGLocaleSchema.extractVoiceMapFromFiles(folders["voice-subtitles"]?.json ?? {});
   return { ui, characters, characterShared, characterMenu, equipmentMenu, additionalMenus, generalMenus, flowerMemory, storySpeakerGroups,
     voiceSubtitles };
 }
