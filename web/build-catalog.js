@@ -14,7 +14,7 @@ function mergeEntries(target, value) {
 function rowsOf(value, field) {
   return (Array.isArray(value) ? value : []).filter((row) => {
     if (!Array.isArray(row) || typeof row[0] !== "string" || typeof row[1] !== "string") return false;
-    if (["patterns", "itemRichPatterns", "whalePatterns", "missionPatterns", "htmlPatterns"].includes(field)) {
+    if (["patterns", "itemPatterns", "itemRichPatterns", "whalePatterns", "missionPatterns", "htmlPatterns"].includes(field)) {
       try {
         new RegExp(row[0], "u");
         if (row[2] !== undefined && !Array.isArray(row[2])) return false;
@@ -35,26 +35,41 @@ function buildCatalog(folders) {
   const files = Object.assign(Object.create(null), folders.ui?.json, ...dataFolders.map((name) => folders[name]?.json));
   const [layout, common, characterMenu, equipmentMenu, additionalMenus, generalMenus] = coreUiFiles.map((name) => files[name] ?? {});
   const extraUi = Object.fromEntries(Object.entries(files).filter(([name]) => !coreUiFiles.includes(name)));
-  const ui = { ...common, entries: Object.create(null), patterns: [], richEntries: [], itemRichPatterns: [],
+  const ui = { ...common, entries: Object.create(null), patterns: [], itemPatterns: [], richEntries: [], itemRichPatterns: [],
     systemTemplates: Object.create(null), textTemplates: Object.create(null), placeholderEntries: Object.create(null),
-    htmlEntries: Object.create(null), htmlPatterns: [], scopedEntries: Object.create(null),
+    htmlEntries: Object.create(null), htmlPatterns: [], scopedEntries: Object.create(null), scopedEntryGroups: Object.create(null),
+    keywordDescriptions: [], keywordCharacterEntries: Object.create(null),
     bookProfileEntries: Object.create(null), graphicPreview: Object.create(null),
-    materialEntries: Object.create(null), giftEntries: Object.create(null), gardenItemEntries: Object.create(null) };
-  const flowerMemory = { names: Object.create(null), text: Object.create(null) };
+    materialEntries: Object.create(null), equipmentLevelBases: Object.create(null), giftEntries: Object.create(null), gardenItemEntries: Object.create(null) };
+  const flowerMemory = { names: Object.create(null), text: Object.create(null), abilities: Object.create(null), abilityGroups: [] };
   // Send each table once. The page indexes its files after extension messaging.
   const storySpeakerGroups = [];
-  for (const file of [layout, common, ...valuesByName(folders.skills.json), generalMenus, ...valuesByName(extraUi)]) {
-    for (const field of ["entries", "systemTemplates", "textTemplates", "placeholderEntries", "htmlEntries", "bookProfileEntries", "graphicPreview", "materialEntries", "giftEntries", "gardenItemEntries"]) {
+  for (const file of [layout, common, ...valuesByName(folders.skills?.json ?? {}), generalMenus, ...valuesByName(extraUi)]) {
+    for (const field of ["entries", "systemTemplates", "textTemplates", "placeholderEntries", "htmlEntries", "bookProfileEntries", "graphicPreview", "materialEntries", "equipmentLevelBases", "giftEntries", "gardenItemEntries"]) {
       mergeEntries(ui[field], file[field]);
     }
-    for (const field of ["patterns", "richEntries", "itemRichPatterns", "htmlPatterns"]) ui[field].push(...rowsOf(file[field], field));
+    for (const field of ["patterns", "itemPatterns", "richEntries", "itemRichPatterns", "htmlPatterns"]) ui[field].push(...rowsOf(file[field], field));
     for (const [scope, entries] of Object.entries(file.scopedEntries ?? {})) {
       ui.scopedEntries[scope] ??= Object.create(null);
       mergeEntries(ui.scopedEntries[scope], entries);
     }
+    for (const [scope, groups] of Object.entries(file.scopedEntryGroups ?? {})) {
+      if (!Array.isArray(groups) || !groups.length) continue;
+      ui.scopedEntryGroups[scope] ??= [];
+      ui.scopedEntryGroups[scope].push(...groups);
+    }
+    if (Array.isArray(file.keywordDescriptions)) {
+      ui.keywordDescriptions.push(...file.keywordDescriptions.filter((row) =>
+        Array.isArray(row) && typeof row[0] === "string" && row[0].trim() && typeof row[1] === "string" && row[1].trim()));
+    }
+    mergeEntries(ui.keywordCharacterEntries, file.keywordCharacterEntries);
     mergeEntries(flowerMemory.names, file.flowerMemoryNames);
-    for (const field of ["flowerMemoryEntries", "flowerMemoryAbilityFragments", "flowerMemoryAbilities"]) {
+    for (const field of ["flowerMemoryEntries", "flowerMemoryAbilityFragments"]) {
       mergeEntries(flowerMemory.text, file[field]);
+    }
+    mergeEntries(flowerMemory.abilities, file.flowerMemoryAbilities);
+    if (Array.isArray(file.flowerMemoryAbilityGroups)) {
+      flowerMemory.abilityGroups.push(...file.flowerMemoryAbilityGroups);
     }
     const addSpeakerGroup = (group) => {
       const names = entriesOf(group?.names);
@@ -71,7 +86,10 @@ function buildCatalog(folders) {
       for (const group of valuesByName(file.storySpeakerGroups)) addSpeakerGroup(group);
     }
   }
-  const characters = valuesByName(folders.characters.json).filter((file) =>
+  for (const [source, text] of Object.entries(ui.equipmentLevelBases)) {
+    if (!Object.hasOwn(ui.materialEntries, source)) ui.materialEntries[source] = text;
+  }
+  const characters = valuesByName(folders.characters?.json ?? {}).filter((file) =>
     typeof file.baseName === "string" && file.baseName.trim() &&
     typeof file.variant === "string" && typeof file.displayName === "string" && file.displayName.trim());
   ui.patterns.push(...characters.flatMap((file) => rowsOf(file.patterns, "patterns")));
@@ -87,16 +105,38 @@ function buildCatalog(folders) {
     patterns: rowsOf(present?.patterns, "patterns"),
     datePatterns: rowsOf(present?.datePatterns, "patterns"),
   };
-  const battleSkills = folders.skills.json["battle-skill-templates.json"]?.battleSkills;
+  const battleSkills = folders.skills?.json?.["battle-skill-templates.json"]?.battleSkills;
   ui.battleSkills = { names: Object.fromEntries(entriesOf(battleSkills?.names)), patterns: rowsOf(battleSkills?.patterns, "patterns") };
+  const characterShared = {
+    entries: Object.create(null),
+    keywords: Object.create(null),
+    abilities: [],
+    abilityGroups: [],
+  };
+  mergeEntries(characterShared.entries, files["character-common.json"]?.characterEntries);
+  mergeEntries(characterShared.entries, battleSkills?.characterEntries);
+  for (const [key, words] of Object.entries(folders.skills?.json?.["ability-keywords.json"]?.keywords ?? {})) {
+    if (!key.trim() || !Array.isArray(words)) continue;
+    const list = words.filter((word) => typeof word === "string" && word.trim());
+    if (list.length) characterShared.keywords[key] = [...new Set([...(characterShared.keywords[key] ?? []), ...list])];
+  }
+  const abilityShared = folders.skills?.json?.["ability-shared.json"];
+  for (const row of abilityShared?.sharedAbilities ?? []) {
+    if (Array.isArray(row) && typeof row[0] === "string" && row[0].trim() && typeof row[1] === "string" && row[1].trim()) {
+      characterShared.abilities.push(row);
+    }
+  }
+  if (Array.isArray(abilityShared?.sharedAbilityGroups)) {
+    characterShared.abilityGroups.push(...abilityShared.sharedAbilityGroups);
+  }
   ui.navigationHelp = Object.fromEntries(entriesOf(files["navigation-help.json"]?.navigationHelp));
   ui.leaderCard = files["leader-card.json"]?.leaderCard;
   ui.skinShop = files["skin-and-packs.json"]?.skinShop;
   ui.whaleEntries = Object.fromEntries(entriesOf(files["whale-cruiser.json"]?.whaleEntries));
   ui.whalePatterns = rowsOf(files["whale-cruiser.json"]?.whalePatterns, "whalePatterns");
-  ui.normalizedBlocklist = files['locale-policies.json']?.normalizedBlocklist ?? [];
+  ui.normalizedBlocklist = files["locale-policies.json"]?.normalizedBlocklist ?? [];
   const templates = files["text-templates.json"];
-  for (const field of ["itemDialogTemplates", "sourceTemplates", "dynamicTemplates", "templateArguments", "contextualTemplates", "dynamicArgumentSlots", "literalSlots", "templateArgEntries"]) ui[field] = templates?.[field];
+  for (const field of ["itemDialogTemplates", "sourceTemplates", "dynamicTemplates", "templateArguments", "contextualTemplates", "templateArgEntries"]) ui[field] = templates?.[field];
   const missions = files["missions.json"];
   ui.missions = { entries: Object.fromEntries(entriesOf(missions?.missionEntries)),
     rewards: Object.fromEntries(entriesOf(missions?.missionRewardEntries)),
@@ -109,6 +149,6 @@ function buildCatalog(folders) {
         ? undefined : line.zhCN;
     }
   }
-  return { ui, characters, characterMenu, equipmentMenu, additionalMenus, generalMenus, flowerMemory, storySpeakerGroups,
+  return { ui, characters, characterShared, characterMenu, equipmentMenu, additionalMenus, generalMenus, flowerMemory, storySpeakerGroups,
     voiceSubtitles };
 }

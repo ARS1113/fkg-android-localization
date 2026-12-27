@@ -7,7 +7,13 @@
     const black = /<font color='#000000'>([^<]*)<\/font>/iu.exec(source)?.[1];
     if (!black || !/^(?:[^\n]+を購入しますか？|要购买[^\n]+吗？|购买「[^\n]+」？)\n/u.test(black) ||
         !/(?:所持数 |持有量 )[\d,]+ (?:->|→) -?[\d,]+/u.test(source)) return undefined;
-    const name = (key) => ns.state.catalog.ui.gardenItemEntries[key] ?? ns.api.getItemTranslation(key) ?? ns.state.catalog.character.entries[key] ?? ns.state.catalog.ui.entries[key] ?? key;
+    const name = (key) => ns.api.untranslatedSkinText.has(ns.api.skinTextKey(key)) ? key :
+      (ns.api.resolveEntityName(key, {
+        kinds: ["garden", "item", "character", "ui"],
+        gardenFirst: true,
+        characterMode: "exactEntry",
+        skipSkinBlock: true,
+      }) ?? key);
     return source.replace(/(<font color='#(?:000000|ff0000)'>)([^<]*)(<\/font>)/giu, (_, start, body, end) =>
       start + body.split("\n").map((line) => {
         const purchase = /^(.+)を購入しますか？$/u.exec(line);
@@ -595,19 +601,17 @@
             fontFamily: game.ui?.parts?.FONT_NAME ?? "migmix1M",
             fontSize, lineHeight: rowHeight, align: "center",
             fill: game.consts?.ConstColor?.TEXT_DEFAULT ?? 0x2b1901,
-            textBaseline: "top", wordWrap: false,
+            textBaseline: "top", padding: 16, wordWrap: false,
           }));
           ns.api.markScopedText(field, (source) => ns.api.translateRewardLine(source,
             (name) => ns.api.translateGameRewardName(game, name)), [width - 12, rowHeight + 2, true], undefined, undefined,
             (source) => ns.api.translateRewardLineDetailed(source, (name) => ns.api.translateGameRewardNameDetailed(game, name)).localized);
           field.updateText();
-          const padding = ns.getMeta(field).padding?.total ?? 0;
-          const logicalHeight = Math.max(1, field.height - 2 * padding);
-          const scale = Math.min(1, width / Math.max(1, field.width), rowHeight / logicalHeight);
+          const scale = Math.min(1, width / Math.max(1, field.width), rowHeight / Math.max(1, field.height));
           field.scale.set(scale);
           field.anchor.x = 0.5;
           field.x = width / 2;
-          field.y = index * rowHeight - padding * scale;
+          field.y = index * rowHeight;
           container.addChild(field);
         }
         const previous = this._messageText;
@@ -620,7 +624,7 @@
         }
         previous?.destroy({ children: true });
         this._messageText = container;
-        this.textHeight = lines.length * rowHeight;
+        this.textHeight = (lines.length + (lines.at(-1) ? 1 : 0)) * rowHeight;
       };
     });
   }

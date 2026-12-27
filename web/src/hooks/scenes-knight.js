@@ -272,7 +272,7 @@
 
     // Keep the native keyword tag so its color and help link survive localization.
     for (const [, tag, keyword] of label.text.matchAll(/<(id\d+)>([^<>]+)<\/\1>/gu)) {
-      const aliases = ns.state.catalog.character.keywords?.[ns.api.abilityKey(keyword)] ?? [];
+      const aliases = ns.api.resolveKeywordAliases(keyword);
       const word = [keyword === "無効化" ? "无效化" : ns.api.transform(keyword), ...aliases]
         .find(candidate => candidate && translated.includes(candidate));
       if (word) translated = translated.replace(word, () => `<${tag}>${word}</${tag}>`);
@@ -291,7 +291,7 @@
     const knight = game?.scenedata?.SceneKnight;
     const ability = knight?.KnightPartyDetailAbilityListItemBase;
     const detailField = game?.consts?.components?.knight_party_detail_ability_item?.AbilityDetailText;
-    const bounds = game.system?.Platform?.isPCHTML5 ? [590, 50] : [560, 50];
+    const bounds = game?.system?.Platform?.isPCHTML5 ? [590, 50] : [560, 50];
     ns.patchProto(ability, "createAbilityIconList", "party-ability-original", (original) => function (...args) {
       if (!keepOriginalPartyCharacter(this)) return original.apply(this, args);
 
