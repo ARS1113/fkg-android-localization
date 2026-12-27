@@ -14,7 +14,8 @@ param(
     [Parameter(Mandatory)][string]$WorkPath,
     [string]$OutputPath = (Join-Path $PSScriptRoot '../fkg-android'),
     [string]$SigningAlias = 'signing-key',
-    [string]$OutputApkName = '花騎士A-1.9.29-test.apk'
+    [string]$OutputApkName = '花騎士A-1.9.29-test.apk',
+    [string]$PrebuiltLocales = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -48,7 +49,11 @@ $previousTemp = $env:TEMP
 try {
     $env:TEMP = $tools
     Invoke-Checked java @('-jar', $apktool, 'd', '-p', $framework, '-o', $decoded, $original)
-    Invoke-Checked python @((Join-Path $PSScriptRoot 'prepare.py'), $decoded, $bundle)
+    $prepareArgs = @((Join-Path $PSScriptRoot 'prepare.py'), $decoded, $bundle)
+    if ($PrebuiltLocales) {
+        $prepareArgs += @('--prebuilt-locales', (Resolve-Path -LiteralPath $PrebuiltLocales).Path)
+    }
+    Invoke-Checked python $prepareArgs
     Invoke-Checked java @('-jar', $apktool, 'b', '-p', $framework, '-o', $rebuilt, $decoded)
 } finally {
     $env:TEMP = $previousTemp

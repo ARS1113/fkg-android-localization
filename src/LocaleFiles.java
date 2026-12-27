@@ -69,8 +69,9 @@ final class LocaleFiles {
         String ui = directories.get("ui and others/");
         if (ui == null) throw new FileNotFoundException("Missing zh-CN/ui and others");
 
+        boolean voiceSubtitles = !Boolean.FALSE.equals(config.opt("voiceSubtitles"));
         JSONObject folders = new JSONObject();
-        folders.put("voiceSubtitles", !Boolean.FALSE.equals(config.opt("voiceSubtitles")));
+        folders.put("voiceSubtitles", voiceSubtitles);
         for (String key : new String[] {"voiceSubtitleBoxOpacity", "voiceSubtitleTextOpacity"}) {
             Object opacity = config.opt(key);
             if (opacity instanceof Number) folders.put(key, opacity);
@@ -79,6 +80,10 @@ final class LocaleFiles {
         JSONObject storyMetaFiles = null;
         for (String folder : TEXT_FOLDERS) {
             JSONObject files = new JSONObject();
+            if (!voiceSubtitles && "voice-subtitles".equals(folder)) {
+                folders.put(folder, new JSONObject().put("json", files));
+                continue;
+            }
             String directory = folder.equals("ui") ? ui : directories.get(folder + "/");
             if (directory != null) {
                 boolean allowSpeakersSubdirs = "story-meta".equals(folder);
