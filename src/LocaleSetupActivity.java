@@ -34,15 +34,29 @@ public final class LocaleSetupActivity extends Activity {
         }
         AlertDialog.Builder dialog = new AlertDialog.Builder(this)
                 .setTitle("汉化目录")
-                .setMessage("选择内部存储的 Documents/locales 以启用汉化，或直接进入日文原版。")
-                .setPositiveButton("选择 locales", (ignored, button) -> chooseDirectory())
-                .setNegativeButton(settings ? "返回" : "进入原版", (ignored, button) -> leave())
                 .setOnCancelListener(ignored -> leave());
         if (settings) {
-            dialog.setNeutralButton("清除目录授权", (ignored, button) -> {
-                rememberDirectory(null);
-                settingsSaved();
-            });
+            CharSequence[] actions = {
+                    "选择 locales 目录",
+                    "清除词库缓存（下次启动重新读取）",
+                    "清除目录授权"
+            };
+            dialog.setItems(actions, (ignored, which) -> {
+                if (which == 0) {
+                    chooseDirectory();
+                } else if (which == 1) {
+                    LocaleFiles.clearCache(this);
+                    Toast.makeText(this, "已清除词库缓存，下次重新加载游戏时重新读取。", Toast.LENGTH_LONG).show();
+                    leave();
+                } else if (which == 2) {
+                    rememberDirectory(null);
+                    settingsSaved();
+                }
+            }).setNegativeButton("返回", (ignored, button) -> leave());
+        } else {
+            dialog.setMessage("选择内部存储的 Documents/locales 以启用汉化，或直接进入日文原版。")
+                    .setPositiveButton("选择 locales", (ignored, button) -> chooseDirectory())
+                    .setNegativeButton("进入原版", (ignored, button) -> leave());
         }
         dialog.show();
     }
@@ -106,6 +120,7 @@ public final class LocaleSetupActivity extends Activity {
         String old = preferences.getString("tree", null);
         String current = tree == null ? null : tree.toString();
         preferences.edit().putString("tree", current).putBoolean("configured", true).apply();
+        LocaleFiles.clearCache(this);
         if (old != null && !old.equals(current)) {
             try {
                 getContentResolver().releasePersistableUriPermission(

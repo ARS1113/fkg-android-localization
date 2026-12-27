@@ -7,17 +7,28 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
+import android.util.Log;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -27,6 +38,11 @@ import org.json.JSONObject;
 
 final class LocaleFiles {
     static final String ASSETS = "fkg-localization/";
+    private static final String TAG = "FKG-Localization";
+    private static final String CACHE_DIR_NAME = "fkg-locale-cache";
+    private static final String CACHE_META_FILE = "cache-meta.json";
+    private static final String CACHE_CATALOG_FILE = "catalog.json";
+    private static final int CACHE_FORMAT_VERSION = 1;
     private static final String[] TEXT_FOLDERS = {
             "ui", "stages", "items", "equipment", "garden", "archive", "story-meta",
             "flower-memory", "skills", "characters", "voice-subtitles"
@@ -39,6 +55,7 @@ final class LocaleFiles {
     private static final Set<String> SHARED_STORY_ROOTS =
             new HashSet<>(Arrays.asList("assets/event/new/", "assets/event/story/"));
     private static final int MAX_JSON_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_CACHE_CATALOG_BYTES = 32 * 1024 * 1024;
     private static final int MAX_JSON_DEPTH = 128;
     private static final byte[] HEX = "0123456789abcdef".getBytes(StandardCharsets.US_ASCII);
 
@@ -51,6 +68,26 @@ final class LocaleFiles {
         return zh != null && zh.dir;
     }
 
+    static void clearCache(Context context) {
+        File dir = cacheDirectory(context);
+        if (dir == null || !dir.isDirectory()) return;
+        for (String name : new String[] {
+                CACHE_META_FILE, CACHE_CATALOG_FILE,
+                CACHE_META_FILE + ".tmp", CACHE_CATALOG_FILE + ".tmp"
+        }) {
+            File file = new File(dir, name);
+            if (file.exists() && !file.delete()) {
+                Log.w(TAG, "Failed to delete locale cache file: " + file.getName());
+            }
+        }
+    }
+
+    private static File cacheDirectory(Context context) {
+        File base = context.getNoBackupFilesDir();
+        if (base == null) base = context.getCacheDir();
+        return base == null ? null : new File(base, CACHE_DIR_NAME);
+    }
+
     static Snapshot read(Context context) throws IOException, JSONException {
         String savedTree = preferences(context).getString("tree", null);
         if (savedTree == null) throw new FileNotFoundException("No locale folder is selected");
@@ -58,7 +95,8 @@ final class LocaleFiles {
         ContentResolver resolver = context.getContentResolver();
         Map<String, Entry> root = list(resolver, tree, DocumentsContract.getTreeDocumentId(tree));
         Entry configEntry = root.get("config.json");
-        JSONObject config = configEntry == null ? new JSONObject() : readJson(resolver, tree, configEntry);
+        byte[] configBytes = configEntry == null ? null : readRawBytes(resolver, tree, configEntry, MAX_JSON_BYTES);
+        JSONObject config = configBytes == null ? new JSONObject() : parseValidatedObject(configBytes);
         Object enabled = config.opt("enabled");
         if (Boolean.FALSE.equals(enabled)) return null;
         if (config.has("enabled") && !Boolean.TRUE.equals(enabled)) {
@@ -72,6 +110,79 @@ final class LocaleFiles {
         if (ui == null || !ui.dir) throw new FileNotFoundException("Missing zh-CN/ui and others");
 
         boolean voiceSubtitles = !Boolean.FALSE.equals(config.opt("voiceSubtitles"));
+        boolean cacheable = true;
+        byte[] manifestBytes = null;
+        Entry manifestEntry = root.get("catalog-manifest.json");
+        if (manifestEntry != null && !manifestEntry.dir) {
+            try {
+                manifestBytes = readRawBytes(resolver, tree, manifestEntry, MAX_JSON_BYTES);
+            } catch (IOException error) {
+                Log.w(TAG, "Ignoring unreadable catalog-manifest.json for cache fingerprint", error);
+                cacheable = false;
+            }
+        }
+
+        Map<String, List<ScannedFile>> textFiles = new LinkedHashMap<>();
+        for (String folder : TEXT_FOLDERS) {
+            List<ScannedFile> folderFiles = new ArrayList<>();
+            if (voiceSubtitles || !"voice-subtitles".equals(folder)) {
+                Entry directory = folder.equals("ui") ? ui : directories.get(folder + "/");
+                if (directory != null && directory.dir) {
+                    boolean allowSpeakersSubdirs = "story-meta".equals(folder);
+                    Deque<String[]> queue = new ArrayDeque<>();
+                    queue.add(new String[] {directory.id, ""});
+                    while (!queue.isEmpty()) {
+                        String[] current = queue.removeFirst();
+                        String currentDir = current[0];
+                        String prefix = current[1];
+                        for (Map.Entry<String, Entry> item : list(resolver, tree, currentDir).entrySet()) {
+                            String name = item.getKey();
+                            Entry entry = item.getValue();
+                            if (entry.dir) {
+                                String dirName = name.substring(0, name.length() - 1);
+                                if (allowSpeakersSubdirs && (!prefix.isEmpty() || "speakers".equals(dirName))) {
+                                    queue.addLast(new String[] {entry.id, prefix + dirName + "/"});
+                                }
+                            } else if (name.endsWith(".json")) {
+                                if (entry.size < 0L || entry.lastModified <= 0L) cacheable = false;
+                                folderFiles.add(new ScannedFile(prefix + name, entry));
+                            }
+                        }
+                    }
+                }
+            }
+            Collections.sort(folderFiles, Comparator.comparing(file -> file.relativeName));
+            textFiles.put(folder, folderFiles);
+        }
+
+        Map<String, ScannedStory> scannedStories = new LinkedHashMap<>();
+        for (String folder : STORY_FOLDERS) {
+            Entry storyDir = directories.get(folder + "/");
+            if (storyDir == null || !storyDir.dir) continue;
+            List<Map.Entry<String, Entry>> entries = new ArrayList<>(list(resolver, tree, storyDir.id).entrySet());
+            Collections.sort(entries, Comparator.comparing(Map.Entry::getKey));
+            boolean isMain = MAIN_STORIES.equals(folder);
+            for (Map.Entry<String, Entry> file : entries) {
+                String name = file.getKey();
+                Entry entry = file.getValue();
+                if (!entry.dir && STORY_NAME.matcher(name).matches()) {
+                    if (scannedStories.containsKey(name)) {
+                        throw new JSONException("重复的剧情文件名 " + name);
+                    }
+                    if (entry.size < 0L || entry.lastModified <= 0L) cacheable = false;
+                    scannedStories.put(name, new ScannedStory(name, isMain, entry));
+                }
+            }
+        }
+
+        String fingerprint = cacheable
+                ? computeFingerprint(savedTree, configBytes, manifestBytes, textFiles, scannedStories)
+                : null;
+        if (fingerprint != null) {
+            Snapshot cached = tryLoadCache(context, fingerprint);
+            if (cached != null) return cached;
+        }
+
         ByteArrayOutputStream out = new ByteArrayOutputStream(voiceSubtitles ? 1024 * 1024 : 512 * 1024);
         writeAscii(out, "{\"voiceSubtitles\":");
         writeAscii(out, voiceSubtitles ? "true" : "false");
@@ -95,45 +206,24 @@ final class LocaleFiles {
             out.write(',');
             writeJsonString(out, folder);
             writeAscii(out, ":{\"json\":{");
-            if (!voiceSubtitles && "voice-subtitles".equals(folder)) {
-                writeAscii(out, "}}");
-                continue;
-            }
-            Entry directory = folder.equals("ui") ? ui : directories.get(folder + "/");
+            List<ScannedFile> folderFiles = textFiles.get(folder);
             int fileCount = 0;
-            if (directory != null && directory.dir) {
-                boolean allowSpeakersSubdirs = "story-meta".equals(folder);
-                Deque<String[]> queue = new ArrayDeque<>();
-                queue.add(new String[] {directory.id, ""});
-                while (!queue.isEmpty()) {
-                    String[] current = queue.removeFirst();
-                    String currentDir = current[0];
-                    String prefix = current[1];
-                    for (Map.Entry<String, Entry> item : list(resolver, tree, currentDir).entrySet()) {
-                        String name = item.getKey();
-                        Entry entry = item.getValue();
-                        if (entry.dir) {
-                            String dirName = name.substring(0, name.length() - 1);
-                            if (allowSpeakersSubdirs && (!prefix.isEmpty() || "speakers".equals(dirName))) {
-                                queue.addLast(new String[] {entry.id, prefix + dirName + "/"});
-                            }
-                        } else if (name.endsWith(".json")) {
-                            byte[] raw = readRawBytes(resolver, tree, entry, MAX_JSON_BYTES);
-                            ValidatedObject json = validateJsonObject(raw);
-                            if (json.empty) continue;
-                            if (fileCount++ > 0) out.write(',');
-                            writeJsonString(out, prefix + name);
-                            out.write(':');
-                            out.write(raw, json.offset, json.length);
-                            if (prefix.isEmpty() && "story-paths.json".equals(name)) {
-                                if ("story-meta".equals(folder)) {
-                                    storyMetaPathsHolder = new JSONObject(
-                                            new String(raw, json.offset, json.length, StandardCharsets.UTF_8));
-                                } else if ("ui".equals(folder)) {
-                                    uiStoryPathsHolder = new JSONObject(
-                                            new String(raw, json.offset, json.length, StandardCharsets.UTF_8));
-                                }
-                            }
+            if (folderFiles != null) {
+                for (ScannedFile scanned : folderFiles) {
+                    byte[] raw = readRawBytes(resolver, tree, scanned.entry, MAX_JSON_BYTES);
+                    ValidatedObject json = validateJsonObject(raw);
+                    if (json.empty) continue;
+                    if (fileCount++ > 0) out.write(',');
+                    writeJsonString(out, scanned.relativeName);
+                    out.write(':');
+                    out.write(raw, json.offset, json.length);
+                    if ("story-paths.json".equals(scanned.relativeName)) {
+                        if ("story-meta".equals(folder)) {
+                            storyMetaPathsHolder = new JSONObject(
+                                    new String(raw, json.offset, json.length, StandardCharsets.UTF_8));
+                        } else if ("ui".equals(folder)) {
+                            uiStoryPathsHolder = new JSONObject(
+                                    new String(raw, json.offset, json.length, StandardCharsets.UTF_8));
                         }
                     }
                 }
@@ -146,35 +236,291 @@ final class LocaleFiles {
         out.write('}');
 
         Map<String, Story> localStories = new LinkedHashMap<>();
-        for (String folder : STORY_FOLDERS) {
-            Entry storyDir = directories.get(folder + "/");
-            if (storyDir == null || !storyDir.dir) continue;
-            for (Map.Entry<String, Entry> file : list(resolver, tree, storyDir.id).entrySet()) {
-                String name = file.getKey();
-                Entry entry = file.getValue();
-                if (!entry.dir && STORY_NAME.matcher(name).matches()) {
-                    if (localStories.containsKey(name)) {
-                        throw new JSONException("重复的剧情文件名 " + name);
-                    }
-                    Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, entry.id);
-                    if (entry.size == 0L) {
-                        throw new IOException("Cannot read " + name);
-                    } else if (entry.size < 0L) {
-                        try (InputStream stream = resolver.openInputStream(document)) {
-                            if (stream == null || stream.read() == -1) throw new IOException("Cannot read " + name);
-                        }
-                    }
-                    localStories.put(name, new Story(document, MAIN_STORIES.equals(folder), name));
+        for (ScannedStory scanned : scannedStories.values()) {
+            Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, scanned.entry.id);
+            if (scanned.entry.size == 0L) {
+                throw new IOException("Cannot read " + scanned.name);
+            } else if (scanned.entry.size < 0L) {
+                try (InputStream stream = resolver.openInputStream(document)) {
+                    if (stream == null || stream.read() == -1) throw new IOException("Cannot read " + scanned.name);
                 }
             }
+            localStories.put(scanned.name, new Story(document, scanned.main, scanned.name));
         }
 
         JSONObject pathIndex = resolveStoryPathsHolder(storyMetaPathsHolder, uiStoryPathsHolder);
         StoryIndex storyIndex = buildStoryIndex(pathIndex, localStories);
-        return new Snapshot(
+        Snapshot snapshot = new Snapshot(
                 out.toByteArray(),
                 storyIndex.byPath,
                 storyIndex.fallbackByName);
+        if (fingerprint != null) {
+            saveCache(context, fingerprint, snapshot);
+        }
+        return snapshot;
+    }
+
+    private static String computeFingerprint(
+            String savedTree,
+            byte[] configBytes,
+            byte[] manifestBytes,
+            Map<String, List<ScannedFile>> textFiles,
+            Map<String, ScannedStory> scannedStories) {
+        MessageDigest digest = sha256Digest();
+        updateField(digest, "v", Integer.toString(CACHE_FORMAT_VERSION));
+        updateField(digest, "tree", savedTree);
+        updateField(digest, "config", configBytes == null ? "<absent>" : sha256Hex(configBytes));
+        updateField(digest, "manifest", manifestBytes == null ? "<absent>" : sha256Hex(manifestBytes));
+        for (Map.Entry<String, List<ScannedFile>> folderEntry : textFiles.entrySet()) {
+            String folder = folderEntry.getKey();
+            for (ScannedFile file : folderEntry.getValue()) {
+                updateField(digest, "j", folder + "/" + file.relativeName + "\0" + file.entry.id
+                        + "\0" + file.entry.size + "\0" + file.entry.lastModified);
+            }
+        }
+        List<String> storyNames = new ArrayList<>(scannedStories.keySet());
+        Collections.sort(storyNames);
+        for (String name : storyNames) {
+            ScannedStory story = scannedStories.get(name);
+            updateField(digest, "s", (story.main ? "1:" : "0:") + story.name + "\0" + story.entry.id
+                    + "\0" + story.entry.size + "\0" + story.entry.lastModified);
+        }
+        return toHex(digest.digest());
+    }
+
+    private static void updateField(MessageDigest digest, String tag, String value) {
+        digest.update(tag.getBytes(StandardCharsets.UTF_8));
+        digest.update((byte) '=');
+        digest.update(value.getBytes(StandardCharsets.UTF_8));
+        digest.update((byte) '\n');
+    }
+
+    private static Snapshot tryLoadCache(Context context, String expectedFingerprint) {
+        File dir = cacheDirectory(context);
+        if (dir == null) return null;
+        File metaFile = new File(dir, CACHE_META_FILE);
+        File catalogFile = new File(dir, CACHE_CATALOG_FILE);
+        if (!metaFile.isFile() || !catalogFile.isFile()) return null;
+        try {
+            byte[] metaRaw = readFileBytes(metaFile, MAX_JSON_BYTES);
+            JSONObject meta = parseValidatedObject(metaRaw);
+            Object version = meta.opt("cacheFormatVersion");
+            if (!(version instanceof Number) || ((Number) version).intValue() != CACHE_FORMAT_VERSION) {
+                clearCache(context);
+                return null;
+            }
+            if (!expectedFingerprint.equals(meta.opt("fingerprint"))) {
+                return null;
+            }
+            Object expectedSha = meta.opt("catalogSha256");
+            Object expectedBytesObj = meta.opt("catalogBytes");
+            if (!(expectedSha instanceof String) || !(expectedBytesObj instanceof Number)) {
+                clearCache(context);
+                return null;
+            }
+            long expectedBytes = ((Number) expectedBytesObj).longValue();
+            if (expectedBytes <= 0L || expectedBytes > MAX_CACHE_CATALOG_BYTES || catalogFile.length() != expectedBytes) {
+                clearCache(context);
+                return null;
+            }
+            byte[] catalog = readFileBytes(catalogFile, MAX_CACHE_CATALOG_BYTES);
+            if (catalog.length != expectedBytes || !expectedSha.equals(sha256Hex(catalog))) {
+                clearCache(context);
+                return null;
+            }
+            Object rawStories = meta.opt("stories");
+            Object rawByPath = meta.opt("byPath");
+            Object rawFallback = meta.opt("fallback");
+            if (!(rawStories instanceof JSONArray) || !(rawByPath instanceof JSONArray)
+                    || !(rawFallback instanceof JSONArray)) {
+                clearCache(context);
+                return null;
+            }
+            JSONArray storiesArr = (JSONArray) rawStories;
+            List<Story> stories = new ArrayList<>(storiesArr.length());
+            for (int i = 0; i < storiesArr.length(); i++) {
+                Object rowObj = storiesArr.opt(i);
+                if (!(rowObj instanceof JSONArray) || ((JSONArray) rowObj).length() != 3) {
+                    clearCache(context);
+                    return null;
+                }
+                JSONArray row = (JSONArray) rowObj;
+                Object fileName = row.opt(0);
+                Object docUri = row.opt(1);
+                Object mainFlag = row.opt(2);
+                if (!(fileName instanceof String) || !(docUri instanceof String) || !(mainFlag instanceof Number)) {
+                    clearCache(context);
+                    return null;
+                }
+                stories.add(new Story(Uri.parse((String) docUri), ((Number) mainFlag).intValue() != 0, (String) fileName));
+            }
+            JSONArray byPathArr = (JSONArray) rawByPath;
+            Map<String, Story> storiesByPath = new LinkedHashMap<>();
+            for (int i = 0; i < byPathArr.length(); i++) {
+                Object rowObj = byPathArr.opt(i);
+                if (!(rowObj instanceof JSONArray) || ((JSONArray) rowObj).length() != 2) {
+                    clearCache(context);
+                    return null;
+                }
+                JSONArray row = (JSONArray) rowObj;
+                Object pathObj = row.opt(0);
+                Object idxObj = row.opt(1);
+                if (!(pathObj instanceof String) || !(idxObj instanceof Number)) {
+                    clearCache(context);
+                    return null;
+                }
+                int idx = ((Number) idxObj).intValue();
+                if (idx < 0 || idx >= stories.size()) {
+                    clearCache(context);
+                    return null;
+                }
+                storiesByPath.put((String) pathObj, stories.get(idx));
+            }
+            JSONArray fallbackArr = (JSONArray) rawFallback;
+            Map<String, Story> fallbackStoriesByName = new LinkedHashMap<>();
+            for (int i = 0; i < fallbackArr.length(); i++) {
+                Object idxObj = fallbackArr.opt(i);
+                if (!(idxObj instanceof Number)) {
+                    clearCache(context);
+                    return null;
+                }
+                int idx = ((Number) idxObj).intValue();
+                if (idx < 0 || idx >= stories.size()) {
+                    clearCache(context);
+                    return null;
+                }
+                Story story = stories.get(idx);
+                fallbackStoriesByName.put(story.localFile, story);
+            }
+            return new Snapshot(catalog, storiesByPath, fallbackStoriesByName);
+        } catch (IOException | JSONException | RuntimeException error) {
+            Log.w(TAG, "Locale cache invalid or unreadable; rebuilding", error);
+            clearCache(context);
+            return null;
+        }
+    }
+
+    private static void saveCache(Context context, String fingerprint, Snapshot snapshot) {
+        File dir = cacheDirectory(context);
+        if (dir == null) return;
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return;
+        File catalogFile = new File(dir, CACHE_CATALOG_FILE);
+        File metaFile = new File(dir, CACHE_META_FILE);
+        try {
+            writeAtomically(catalogFile, snapshot.catalog);
+            byte[] metaBytes = serializeCacheMeta(fingerprint, snapshot);
+            writeAtomically(metaFile, metaBytes);
+        } catch (IOException error) {
+            Log.w(TAG, "Failed to save locale cache", error);
+            clearCache(context);
+        }
+    }
+
+    private static byte[] serializeCacheMeta(String fingerprint, Snapshot snapshot) {
+        List<Story> stories = new ArrayList<>();
+        IdentityHashMap<Story, Integer> storyIndices = new IdentityHashMap<>();
+        for (Story story : snapshot.storiesByPath.values()) {
+            if (!storyIndices.containsKey(story)) {
+                storyIndices.put(story, stories.size());
+                stories.add(story);
+            }
+        }
+        for (Story story : snapshot.fallbackStoriesByName.values()) {
+            if (!storyIndices.containsKey(story)) {
+                storyIndices.put(story, stories.size());
+                stories.add(story);
+            }
+        }
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024);
+        writeAscii(out, "{\"cacheFormatVersion\":");
+        writeAscii(out, Integer.toString(CACHE_FORMAT_VERSION));
+        writeAscii(out, ",\"fingerprint\":");
+        writeJsonString(out, fingerprint);
+        writeAscii(out, ",\"catalogSha256\":");
+        writeJsonString(out, sha256Hex(snapshot.catalog));
+        writeAscii(out, ",\"catalogBytes\":");
+        writeAscii(out, Integer.toString(snapshot.catalog.length));
+
+        writeAscii(out, ",\"stories\":[");
+        for (int i = 0; i < stories.size(); i++) {
+            if (i > 0) out.write(',');
+            Story story = stories.get(i);
+            out.write('[');
+            writeJsonString(out, story.localFile);
+            out.write(',');
+            writeJsonString(out, story.document.toString());
+            out.write(',');
+            out.write(story.main ? '1' : '0');
+            out.write(']');
+        }
+
+        writeAscii(out, "],\"byPath\":[");
+        int pathIdx = 0;
+        for (Map.Entry<String, Story> entry : snapshot.storiesByPath.entrySet()) {
+            if (pathIdx++ > 0) out.write(',');
+            out.write('[');
+            writeJsonString(out, entry.getKey());
+            out.write(',');
+            writeAscii(out, Integer.toString(storyIndices.get(entry.getValue())));
+            out.write(']');
+        }
+
+        writeAscii(out, "],\"fallback\":[");
+        int fallbackIdx = 0;
+        for (Story story : snapshot.fallbackStoriesByName.values()) {
+            if (fallbackIdx++ > 0) out.write(',');
+            writeAscii(out, Integer.toString(storyIndices.get(story)));
+        }
+        writeAscii(out, "]}");
+        return out.toByteArray();
+    }
+
+    private static void writeAtomically(File target, byte[] data) throws IOException {
+        File temp = new File(target.getParentFile(), target.getName() + ".tmp");
+        try (FileOutputStream output = new FileOutputStream(temp)) {
+            output.write(data);
+            output.flush();
+        }
+        if (!temp.renameTo(target)) {
+            if (target.exists() && !target.delete()) {
+                temp.delete();
+                throw new IOException("Cannot replace cache file: " + target.getName());
+            }
+            if (!temp.renameTo(target)) {
+                temp.delete();
+                throw new IOException("Cannot rename cache file: " + target.getName());
+            }
+        }
+    }
+
+    private static byte[] readFileBytes(File file, int limit) throws IOException {
+        long size = file.length();
+        if (size > limit) throw new IOException("Cache file exceeds size limit");
+        int initialCapacity = size > 0 ? (int) size : 4096;
+        return readBytes(new FileInputStream(file), limit, initialCapacity);
+    }
+
+    private static MessageDigest sha256Digest() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 unavailable", impossible);
+        }
+    }
+
+    private static String sha256Hex(byte[] data) {
+        return toHex(sha256Digest().digest(data));
+    }
+
+    private static String toHex(byte[] bytes) {
+        byte[] out = new byte[bytes.length * 2];
+        for (int i = 0; i < bytes.length; i++) {
+            int b = bytes[i] & 0xFF;
+            out[i * 2] = HEX[b >>> 4];
+            out[i * 2 + 1] = HEX[b & 0x0F];
+        }
+        return new String(out, StandardCharsets.US_ASCII);
     }
 
     static JSONObject resolveStoryPathsHolder(JSONObject storyMetaHolder, JSONObject uiHolder) throws JSONException {
@@ -287,9 +633,7 @@ final class LocaleFiles {
         return children;
     }
 
-    private static JSONObject readJson(ContentResolver resolver, Uri tree, Entry entry)
-            throws IOException, JSONException {
-        byte[] raw = readRawBytes(resolver, tree, entry, MAX_JSON_BYTES);
+    private static JSONObject parseValidatedObject(byte[] raw) throws JSONException {
         ValidatedObject json = validateJsonObject(raw);
         return new JSONObject(new String(raw, json.offset, json.length, StandardCharsets.UTF_8));
     }
@@ -584,6 +928,28 @@ final class LocaleFiles {
                 }
                 while (pos < length && data[pos] >= '0' && data[pos] <= '9') pos++;
             }
+        }
+    }
+
+    private static final class ScannedFile {
+        final String relativeName;
+        final Entry entry;
+
+        ScannedFile(String relativeName, Entry entry) {
+            this.relativeName = relativeName;
+            this.entry = entry;
+        }
+    }
+
+    private static final class ScannedStory {
+        final String name;
+        final boolean main;
+        final Entry entry;
+
+        ScannedStory(String name, boolean main, Entry entry) {
+            this.name = name;
+            this.main = main;
+            this.entry = entry;
         }
     }
 
