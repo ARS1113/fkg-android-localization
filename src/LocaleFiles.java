@@ -39,14 +39,16 @@ final class LocaleFiles {
     private static final Set<String> SHARED_STORY_ROOTS =
             new HashSet<>(Arrays.asList("assets/event/new/", "assets/event/story/"));
     private static final int MAX_JSON_BYTES = 2 * 1024 * 1024;
+    private static final int MAX_JSON_DEPTH = 128;
+    private static final byte[] HEX = "0123456789abcdef".getBytes(StandardCharsets.US_ASCII);
 
     static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences("fkg-android-localization", Context.MODE_PRIVATE);
     }
 
     static boolean hasZhDirectory(Context context, Uri tree) throws IOException {
-        return list(context.getContentResolver(), tree, DocumentsContract.getTreeDocumentId(tree))
-                .containsKey("zh-CN" + "/");
+        Entry zh = list(context.getContentResolver(), tree, DocumentsContract.getTreeDocumentId(tree)).get("zh-CN/");
+        return zh != null && zh.dir;
     }
 
     static Snapshot read(Context context) throws IOException, JSONException {
@@ -54,108 +56,143 @@ final class LocaleFiles {
         if (savedTree == null) throw new FileNotFoundException("No locale folder is selected");
         Uri tree = Uri.parse(savedTree);
         ContentResolver resolver = context.getContentResolver();
-        Map<String, String> root = list(resolver, tree, DocumentsContract.getTreeDocumentId(tree));
-        String configId = root.get("config.json");
-        JSONObject config = configId == null ? new JSONObject() : readJson(resolver, tree, configId);
+        Map<String, Entry> root = list(resolver, tree, DocumentsContract.getTreeDocumentId(tree));
+        Entry configEntry = root.get("config.json");
+        JSONObject config = configEntry == null ? new JSONObject() : readJson(resolver, tree, configEntry);
         Object enabled = config.opt("enabled");
         if (Boolean.FALSE.equals(enabled)) return null;
         if (config.has("enabled") && !Boolean.TRUE.equals(enabled)) {
             throw new JSONException("config.json: enabled must be a boolean");
         }
 
-        String language = root.get("zh-CN/");
-        if (language == null) throw new FileNotFoundException("Missing zh-CN");
-        Map<String, String> directories = list(resolver, tree, language);
-        String ui = directories.get("ui and others/");
-        if (ui == null) throw new FileNotFoundException("Missing zh-CN/ui and others");
+        Entry language = root.get("zh-CN/");
+        if (language == null || !language.dir) throw new FileNotFoundException("Missing zh-CN");
+        Map<String, Entry> directories = list(resolver, tree, language.id);
+        Entry ui = directories.get("ui and others/");
+        if (ui == null || !ui.dir) throw new FileNotFoundException("Missing zh-CN/ui and others");
 
         boolean voiceSubtitles = !Boolean.FALSE.equals(config.opt("voiceSubtitles"));
-        JSONObject folders = new JSONObject();
-        folders.put("voiceSubtitles", voiceSubtitles);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(voiceSubtitles ? 1024 * 1024 : 512 * 1024);
+        writeAscii(out, "{\"voiceSubtitles\":");
+        writeAscii(out, voiceSubtitles ? "true" : "false");
         for (String key : new String[] {"voiceSubtitleBoxOpacity", "voiceSubtitleTextOpacity"}) {
             Object opacity = config.opt(key);
-            if (opacity instanceof Number) folders.put(key, opacity);
+            if (opacity instanceof Number) {
+                double value = ((Number) opacity).doubleValue();
+                if (Double.isNaN(value) || Double.isInfinite(value)) {
+                    throw new JSONException("config.json: " + key + " must be finite");
+                }
+                out.write(',');
+                writeJsonString(out, key);
+                out.write(':');
+                writeAscii(out, JSONObject.numberToString((Number) opacity));
+            }
         }
-        JSONObject uiFiles = null;
-        JSONObject storyMetaFiles = null;
+
+        JSONObject uiStoryPathsHolder = null;
+        JSONObject storyMetaPathsHolder = null;
         for (String folder : TEXT_FOLDERS) {
-            JSONObject files = new JSONObject();
+            out.write(',');
+            writeJsonString(out, folder);
+            writeAscii(out, ":{\"json\":{");
             if (!voiceSubtitles && "voice-subtitles".equals(folder)) {
-                folders.put(folder, new JSONObject().put("json", files));
+                writeAscii(out, "}}");
                 continue;
             }
-            String directory = folder.equals("ui") ? ui : directories.get(folder + "/");
-            if (directory != null) {
+            Entry directory = folder.equals("ui") ? ui : directories.get(folder + "/");
+            int fileCount = 0;
+            if (directory != null && directory.dir) {
                 boolean allowSpeakersSubdirs = "story-meta".equals(folder);
                 Deque<String[]> queue = new ArrayDeque<>();
-                queue.add(new String[] {directory, ""});
+                queue.add(new String[] {directory.id, ""});
                 while (!queue.isEmpty()) {
                     String[] current = queue.removeFirst();
                     String currentDir = current[0];
                     String prefix = current[1];
-                    for (Map.Entry<String, String> entry : list(resolver, tree, currentDir).entrySet()) {
-                        String name = entry.getKey();
-                        if (name.endsWith("/")) {
+                    for (Map.Entry<String, Entry> item : list(resolver, tree, currentDir).entrySet()) {
+                        String name = item.getKey();
+                        Entry entry = item.getValue();
+                        if (entry.dir) {
                             String dirName = name.substring(0, name.length() - 1);
                             if (allowSpeakersSubdirs && (!prefix.isEmpty() || "speakers".equals(dirName))) {
-                                queue.addLast(new String[] {entry.getValue(), prefix + dirName + "/"});
+                                queue.addLast(new String[] {entry.id, prefix + dirName + "/"});
                             }
                         } else if (name.endsWith(".json")) {
-                            JSONObject dictionary = readJson(resolver, tree, entry.getValue());
-                            if (dictionary.length() > 0) files.put(prefix + name, dictionary);
+                            byte[] raw = readRawBytes(resolver, tree, entry, MAX_JSON_BYTES);
+                            ValidatedObject json = validateJsonObject(raw);
+                            if (json.empty) continue;
+                            if (fileCount++ > 0) out.write(',');
+                            writeJsonString(out, prefix + name);
+                            out.write(':');
+                            out.write(raw, json.offset, json.length);
+                            if (prefix.isEmpty() && "story-paths.json".equals(name)) {
+                                if ("story-meta".equals(folder)) {
+                                    storyMetaPathsHolder = new JSONObject(
+                                            new String(raw, json.offset, json.length, StandardCharsets.UTF_8));
+                                } else if ("ui".equals(folder)) {
+                                    uiStoryPathsHolder = new JSONObject(
+                                            new String(raw, json.offset, json.length, StandardCharsets.UTF_8));
+                                }
+                            }
                         }
                     }
                 }
             }
-            if (folder.equals("ui")) {
-                if (files.length() == 0) {
-                    throw new FileNotFoundException("No UI dictionaries in zh-CN/ui and others");
-                }
-                uiFiles = files;
-            } else if (folder.equals("story-meta")) {
-                storyMetaFiles = files;
+            if (folder.equals("ui") && fileCount == 0) {
+                throw new FileNotFoundException("No UI dictionaries in zh-CN/ui and others");
             }
-            folders.put(folder, new JSONObject().put("json", files));
+            writeAscii(out, "}}");
         }
+        out.write('}');
 
         Map<String, Story> localStories = new LinkedHashMap<>();
         for (String folder : STORY_FOLDERS) {
-            for (Map.Entry<String, String> file : list(resolver, tree, directories.get(folder + "/")).entrySet()) {
+            Entry storyDir = directories.get(folder + "/");
+            if (storyDir == null || !storyDir.dir) continue;
+            for (Map.Entry<String, Entry> file : list(resolver, tree, storyDir.id).entrySet()) {
                 String name = file.getKey();
-                if (STORY_NAME.matcher(name).matches()) {
+                Entry entry = file.getValue();
+                if (!entry.dir && STORY_NAME.matcher(name).matches()) {
                     if (localStories.containsKey(name)) {
                         throw new JSONException("重复的剧情文件名 " + name);
                     }
-                    Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, file.getValue());
-                    try (InputStream stream = resolver.openInputStream(document)) {
-                        if (stream == null || stream.read() == -1) throw new IOException("Cannot read " + name);
+                    Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, entry.id);
+                    if (entry.size == 0L) {
+                        throw new IOException("Cannot read " + name);
+                    } else if (entry.size < 0L) {
+                        try (InputStream stream = resolver.openInputStream(document)) {
+                            if (stream == null || stream.read() == -1) throw new IOException("Cannot read " + name);
+                        }
                     }
                     localStories.put(name, new Story(document, MAIN_STORIES.equals(folder), name));
                 }
             }
         }
 
-        JSONObject pathIndex = resolveStoryPaths(storyMetaFiles, uiFiles);
+        JSONObject pathIndex = resolveStoryPathsHolder(storyMetaPathsHolder, uiStoryPathsHolder);
         StoryIndex storyIndex = buildStoryIndex(pathIndex, localStories);
         return new Snapshot(
-                folders.toString().getBytes(StandardCharsets.UTF_8),
+                out.toByteArray(),
                 storyIndex.byPath,
                 storyIndex.fallbackByName);
     }
 
-    static JSONObject resolveStoryPaths(JSONObject storyMetaFiles, JSONObject uiFiles) throws JSONException {
-        JSONObject holder = null;
-        if (storyMetaFiles != null && storyMetaFiles.has("story-paths.json")) {
-            holder = storyMetaFiles.getJSONObject("story-paths.json");
-        } else if (uiFiles != null && uiFiles.has("story-paths.json")) {
-            holder = uiFiles.getJSONObject("story-paths.json");
-        }
+    static JSONObject resolveStoryPathsHolder(JSONObject storyMetaHolder, JSONObject uiHolder) throws JSONException {
+        JSONObject holder = storyMetaHolder != null ? storyMetaHolder : uiHolder;
         if (holder == null) return new JSONObject();
         Object raw = holder.opt("storyPaths");
         if (!(raw instanceof JSONObject)) {
             throw new JSONException("剧情路径索引 storyPaths 必须是对象");
         }
         return (JSONObject) raw;
+    }
+
+    static JSONObject resolveStoryPaths(JSONObject storyMetaFiles, JSONObject uiFiles) throws JSONException {
+        JSONObject storyMetaHolder = storyMetaFiles != null && storyMetaFiles.has("story-paths.json")
+                ? storyMetaFiles.getJSONObject("story-paths.json") : null;
+        JSONObject uiHolder = uiFiles != null && uiFiles.has("story-paths.json")
+                ? uiFiles.getJSONObject("story-paths.json") : null;
+        return resolveStoryPathsHolder(storyMetaHolder, uiHolder);
     }
 
     // Mirrors PC story-paths.js validation and buildStoryRules routing.
@@ -224,42 +261,343 @@ final class LocaleFiles {
         return new StoryIndex(byPath, fallbackByName);
     }
 
-    private static Map<String, String> list(ContentResolver resolver, Uri tree, String directoryId) throws IOException {
-        Map<String, String> children = new LinkedHashMap<>();
+    private static Map<String, Entry> list(ContentResolver resolver, Uri tree, String directoryId) throws IOException {
+        Map<String, Entry> children = new LinkedHashMap<>();
         if (directoryId == null) return children;
         Uri uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, directoryId);
-        String[] columns = {Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE};
+        String[] columns = {
+                Document.COLUMN_DOCUMENT_ID,
+                Document.COLUMN_DISPLAY_NAME,
+                Document.COLUMN_MIME_TYPE,
+                Document.COLUMN_SIZE,
+                Document.COLUMN_LAST_MODIFIED
+        };
         try (Cursor cursor = resolver.query(uri, columns, null, null, null)) {
             if (cursor == null) throw new IOException("Cannot list locale folder");
             while (cursor.moveToNext()) {
                 String name = cursor.getString(1);
                 if (name == null || name.contains("/") || name.contains("\\")) continue;
-                if (Document.MIME_TYPE_DIR.equals(cursor.getString(2))) name += "/";
-                children.put(name, cursor.getString(0));
+                boolean isDir = Document.MIME_TYPE_DIR.equals(cursor.getString(2));
+                if (isDir) name += "/";
+                long size = cursor.isNull(3) ? -1L : cursor.getLong(3);
+                long lastModified = cursor.isNull(4) ? -1L : cursor.getLong(4);
+                children.put(name, new Entry(cursor.getString(0), isDir, size, lastModified));
             }
         }
         return children;
     }
 
-    private static JSONObject readJson(ContentResolver resolver, Uri tree, String documentId)
+    private static JSONObject readJson(ContentResolver resolver, Uri tree, Entry entry)
             throws IOException, JSONException {
-        Uri uri = DocumentsContract.buildDocumentUriUsingTree(tree, documentId);
-        String text = readUtf8(resolver.openInputStream(uri), MAX_JSON_BYTES);
-        if (!text.isEmpty() && text.charAt(0) == '\uFEFF') text = text.substring(1);
-        return new JSONObject(text);
+        byte[] raw = readRawBytes(resolver, tree, entry, MAX_JSON_BYTES);
+        ValidatedObject json = validateJsonObject(raw);
+        return new JSONObject(new String(raw, json.offset, json.length, StandardCharsets.UTF_8));
     }
 
-    static String readUtf8(InputStream stream, int limit) throws IOException {
+    private static byte[] readRawBytes(ContentResolver resolver, Uri tree, Entry entry, int limit) throws IOException {
+        if (entry.size > limit) throw new IOException("Localization file exceeds size limit");
+        Uri uri = DocumentsContract.buildDocumentUriUsingTree(tree, entry.id);
+        int initialCapacity = entry.size > 0 ? (int) Math.min(entry.size, limit) : 4096;
+        return readBytes(resolver.openInputStream(uri), limit, initialCapacity);
+    }
+
+    static byte[] readBytes(InputStream stream, int limit, int initialCapacity) throws IOException {
         if (stream == null) throw new FileNotFoundException();
         try (InputStream input = stream) {
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
+            ByteArrayOutputStream output = new ByteArrayOutputStream(Math.max(256, Math.min(initialCapacity, limit)));
+            byte[] buffer = new byte[16384];
             int count;
             while ((count = input.read(buffer)) != -1) {
                 if (output.size() + count > limit) throw new IOException("Localization file exceeds size limit");
                 output.write(buffer, 0, count);
             }
-            return new String(output.toByteArray(), StandardCharsets.UTF_8);
+            return output.toByteArray();
+        }
+    }
+
+    static String readUtf8(InputStream stream, int limit) throws IOException {
+        return new String(readBytes(stream, limit, 4096), StandardCharsets.UTF_8);
+    }
+
+    static ValidatedObject validateJsonObject(byte[] data) throws JSONException {
+        JsonObjectValidator validator = new JsonObjectValidator(data);
+        return validator.validate();
+    }
+
+    private static void writeAscii(ByteArrayOutputStream out, String ascii) {
+        for (int i = 0; i < ascii.length(); i++) {
+            out.write(ascii.charAt(i));
+        }
+    }
+
+    private static void writeJsonString(ByteArrayOutputStream out, String value) {
+        out.write('"');
+        byte[] utf8 = value.getBytes(StandardCharsets.UTF_8);
+        for (byte raw : utf8) {
+            int c = raw & 0xFF;
+            if (c == '"') {
+                out.write('\\');
+                out.write('"');
+            } else if (c == '\\') {
+                out.write('\\');
+                out.write('\\');
+            } else if (c < 0x20) {
+                out.write('\\');
+                if (c == '\b') out.write('b');
+                else if (c == '\f') out.write('f');
+                else if (c == '\n') out.write('n');
+                else if (c == '\r') out.write('r');
+                else if (c == '\t') out.write('t');
+                else {
+                    out.write('u');
+                    out.write('0');
+                    out.write('0');
+                    out.write(HEX[(c >>> 4) & 0xF]);
+                    out.write(HEX[c & 0xF]);
+                }
+            } else {
+                out.write(c);
+            }
+        }
+        out.write('"');
+    }
+
+    static final class ValidatedObject {
+        final int offset;
+        final int length;
+        final boolean empty;
+
+        ValidatedObject(int offset, int length, boolean empty) {
+            this.offset = offset;
+            this.length = length;
+            this.empty = empty;
+        }
+    }
+
+    private static final class JsonObjectValidator {
+        private final byte[] data;
+        private final int length;
+        private int pos;
+
+        JsonObjectValidator(byte[] data) {
+            this.data = data;
+            this.length = data.length;
+        }
+
+        ValidatedObject validate() throws JSONException {
+            if (length >= 3 && (data[0] & 0xFF) == 0xEF && (data[1] & 0xFF) == 0xBB && (data[2] & 0xFF) == 0xBF) {
+                pos = 3;
+            }
+            skipWhitespace();
+            if (pos >= length || data[pos] != '{') {
+                throw new JSONException("Expected JSON object");
+            }
+            int start = pos;
+            boolean empty = scanObject(0);
+            int end = pos;
+            skipWhitespace();
+            if (pos != length) {
+                throw new JSONException("Trailing content after JSON object at byte " + pos);
+            }
+            return new ValidatedObject(start, end - start, empty);
+        }
+
+        private void skipWhitespace() {
+            while (pos < length) {
+                byte b = data[pos];
+                if (b == ' ' || b == '\t' || b == '\n' || b == '\r') pos++;
+                else break;
+            }
+        }
+
+        private boolean scanObject(int depth) throws JSONException {
+            if (depth > MAX_JSON_DEPTH) throw new JSONException("JSON nesting too deep");
+            pos++; // '{'
+            skipWhitespace();
+            if (pos < length && data[pos] == '}') {
+                pos++;
+                return true;
+            }
+            while (true) {
+                if (pos >= length || data[pos] != '"') {
+                    throw new JSONException("Expected object key at byte " + pos);
+                }
+                scanString();
+                skipWhitespace();
+                if (pos >= length || data[pos] != ':') {
+                    throw new JSONException("Expected ':' at byte " + pos);
+                }
+                pos++;
+                skipWhitespace();
+                scanValue(depth + 1);
+                skipWhitespace();
+                if (pos >= length) throw new JSONException("Unterminated JSON object");
+                byte b = data[pos++];
+                if (b == '}') return false;
+                if (b != ',') throw new JSONException("Expected ',' or '}' at byte " + (pos - 1));
+                skipWhitespace();
+            }
+        }
+
+        private void scanArray(int depth) throws JSONException {
+            if (depth > MAX_JSON_DEPTH) throw new JSONException("JSON nesting too deep");
+            pos++; // '['
+            skipWhitespace();
+            if (pos < length && data[pos] == ']') {
+                pos++;
+                return;
+            }
+            while (true) {
+                scanValue(depth + 1);
+                skipWhitespace();
+                if (pos >= length) throw new JSONException("Unterminated JSON array");
+                byte b = data[pos++];
+                if (b == ']') return;
+                if (b != ',') throw new JSONException("Expected ',' or ']' at byte " + (pos - 1));
+                skipWhitespace();
+            }
+        }
+
+        private void scanValue(int depth) throws JSONException {
+            if (pos >= length) throw new JSONException("Unexpected end of JSON");
+            int c = data[pos] & 0xFF;
+            if (c == '{') {
+                scanObject(depth);
+            } else if (c == '[') {
+                scanArray(depth);
+            } else if (c == '"') {
+                scanString();
+            } else if (c == 't') {
+                expectLiteral("true");
+            } else if (c == 'f') {
+                expectLiteral("false");
+            } else if (c == 'n') {
+                expectLiteral("null");
+            } else if (c == '-' || (c >= '0' && c <= '9')) {
+                scanNumber();
+            } else {
+                throw new JSONException("Unexpected token at byte " + pos);
+            }
+        }
+
+        private void expectLiteral(String literal) throws JSONException {
+            int n = literal.length();
+            if (pos + n > length) throw new JSONException("Truncated literal at byte " + pos);
+            for (int i = 0; i < n; i++) {
+                if (data[pos + i] != (byte) literal.charAt(i)) {
+                    throw new JSONException("Invalid literal at byte " + pos);
+                }
+            }
+            pos += n;
+        }
+
+        private void scanString() throws JSONException {
+            pos++; // '"'
+            while (pos < length) {
+                int c = data[pos++] & 0xFF;
+                if (c == '"') return;
+                if (c == '\\') {
+                    if (pos >= length) throw new JSONException("Unterminated string escape");
+                    int esc = data[pos++] & 0xFF;
+                    if (esc == '"' || esc == '\\' || esc == '/' || esc == 'b'
+                            || esc == 'f' || esc == 'n' || esc == 'r' || esc == 't') {
+                        continue;
+                    }
+                    if (esc == 'u') {
+                        if (pos + 4 > length) throw new JSONException("Truncated unicode escape");
+                        for (int i = 0; i < 4; i++) {
+                            int h = data[pos++] & 0xFF;
+                            if (!((h >= '0' && h <= '9') || (h >= 'a' && h <= 'f') || (h >= 'A' && h <= 'F'))) {
+                                throw new JSONException("Invalid unicode escape at byte " + (pos - 1));
+                            }
+                        }
+                        continue;
+                    }
+                    throw new JSONException("Invalid string escape at byte " + (pos - 1));
+                }
+                if (c < 0x20) throw new JSONException("Unescaped control char in string at byte " + (pos - 1));
+                if (c < 0x80) continue;
+                if (c >= 0xC2 && c <= 0xDF) {
+                    expectUtf8Continuation();
+                } else if (c == 0xE0) {
+                    expectUtf8Range(0xA0, 0xBF);
+                    expectUtf8Continuation();
+                } else if ((c >= 0xE1 && c <= 0xEC) || (c >= 0xEE && c <= 0xEF)) {
+                    expectUtf8Continuation();
+                    expectUtf8Continuation();
+                } else if (c == 0xED) {
+                    expectUtf8Range(0x80, 0x9F);
+                    expectUtf8Continuation();
+                } else if (c == 0xF0) {
+                    expectUtf8Range(0x90, 0xBF);
+                    expectUtf8Continuation();
+                    expectUtf8Continuation();
+                } else if (c >= 0xF1 && c <= 0xF3) {
+                    expectUtf8Continuation();
+                    expectUtf8Continuation();
+                    expectUtf8Continuation();
+                } else if (c == 0xF4) {
+                    expectUtf8Range(0x80, 0x8F);
+                    expectUtf8Continuation();
+                    expectUtf8Continuation();
+                } else {
+                    throw new JSONException("Invalid UTF-8 lead byte at byte " + (pos - 1));
+                }
+            }
+            throw new JSONException("Unterminated string");
+        }
+
+        private void expectUtf8Continuation() throws JSONException {
+            expectUtf8Range(0x80, 0xBF);
+        }
+
+        private void expectUtf8Range(int min, int max) throws JSONException {
+            if (pos >= length) throw new JSONException("Truncated UTF-8 sequence");
+            int b = data[pos++] & 0xFF;
+            if (b < min || b > max) throw new JSONException("Invalid UTF-8 byte at byte " + (pos - 1));
+        }
+
+        private void scanNumber() throws JSONException {
+            if (data[pos] == '-') pos++;
+            if (pos >= length) throw new JSONException("Incomplete number");
+            int c = data[pos] & 0xFF;
+            if (c == '0') {
+                pos++;
+            } else if (c >= '1' && c <= '9') {
+                pos++;
+                while (pos < length && data[pos] >= '0' && data[pos] <= '9') pos++;
+            } else {
+                throw new JSONException("Invalid number at byte " + pos);
+            }
+            if (pos < length && data[pos] == '.') {
+                pos++;
+                if (pos >= length || data[pos] < '0' || data[pos] > '9') {
+                    throw new JSONException("Invalid fraction at byte " + pos);
+                }
+                while (pos < length && data[pos] >= '0' && data[pos] <= '9') pos++;
+            }
+            if (pos < length && (data[pos] == 'e' || data[pos] == 'E')) {
+                pos++;
+                if (pos < length && (data[pos] == '+' || data[pos] == '-')) pos++;
+                if (pos >= length || data[pos] < '0' || data[pos] > '9') {
+                    throw new JSONException("Invalid exponent at byte " + pos);
+                }
+                while (pos < length && data[pos] >= '0' && data[pos] <= '9') pos++;
+            }
+        }
+    }
+
+    static final class Entry {
+        final String id;
+        final boolean dir;
+        final long size;
+        final long lastModified;
+
+        Entry(String id, boolean dir, long size, long lastModified) {
+            this.id = id;
+            this.dir = dir;
+            this.size = size;
+            this.lastModified = lastModified;
         }
     }
 

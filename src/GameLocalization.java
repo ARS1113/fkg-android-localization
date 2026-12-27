@@ -33,7 +33,7 @@ public final class GameLocalization {
     private static final String FONT = PRODUCT + "__fkg_localization__/NotoSansSC.ttf";
     private static final Pattern STORY_PATH =
             Pattern.compile(PRODUCT + "(assets/event/(?:[a-zA-Z0-9_-]+/)*([a-f0-9]{32}\\.bin))");
-    private static final int MAX_SCRIPT_BYTES = 512 * 1024;
+    private static final int MAX_SCRIPT_BYTES = 1024 * 1024;
     private static final Map<WebView, State> STATES = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService LOADER = Executors.newSingleThreadExecutor();
