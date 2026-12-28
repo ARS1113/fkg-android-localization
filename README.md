@@ -1,15 +1,15 @@
 # 花騎士A 安卓汉化（基于 PC 版移植）
 
-本项目是《FLOWER KNIGHT GIRL》（花騎士A **1.9.29**）的安卓共存版简体中文汉化插件，基于 PC 端浏览器扩展 [fkg-edge-localization](https://github.com/ARS1113/fkg-edge-localization)（**0.6.3**）移植并持续同步。
+本项目是《FLOWER KNIGHT GIRL》（花騎士A **1.9.29**）的安卓共存版简体中文汉化插件，基于 PC 端浏览器扩展 [fkg-edge-localization](https://github.com/ARS1113/fkg-edge-localization)（**0.7.0** 及 2026-12-28 剧情标题/能力同步）移植并持续同步。
 
 - **应用名称**：`花騎士A test`
 - **共存包名**：`jp.co.dmm.games.flower.test`（可与原版 `jp.co.dmm.games.flower` 同时安装，互不覆盖）
-- **核心能力**：提供界面、任务、礼物箱、战斗状态、关卡地图、图鉴、小游戏、角色资料、剧情（`.bin`）及首页/图鉴 Howler 语音字幕的简体中文显示，并内置 Noto Sans SC 字体（见 `web/fonts/OFL.txt`）。
+- **核心能力**：提供界面、任务、礼物箱、战斗状态、关卡地图、图鉴、小游戏、角色资料、双语 JSON 按需分包剧情及首页/图鉴 Howler 语音字幕的简体中文显示，并内置 Noto Sans SC 字体（见 `web/fonts/OFL.txt`）。
 - **安卓端专有适配与启动优化**：
-  - 通过 Android WebView 拦截与自定义响应头加载外置剧情资源（`web/src/hooks/story.js`、`src/`）。
+  - 剧情模块（`web/src/shared/story-schema.js`、`web/src/hooks/story.js`）与 PC 端 100% 同源：官方 CDN 日文 `.bin` 直连下载，同时通过 Android WebView 拦截 `/__fkg_localization__/stories/<pack>.json` 按需流式读取白名单 JSON 分包，经双 SHA-256 指纹校验后原子注入（失败完整回退日文）。
   - 适配手机端排序与筛选弹窗（`web/src/core/bootstrap.js`、`web/src/hooks/menus.js`）及全部 SP 专属排版边界。
   - 针对安卓新版首页布局微调语音字幕框位置（`web/src/hooks/voice-subtitles.js`）。
-  - 通过系统存储访问框架（SAF）读取手机外置 `Documents/locales` 目录及 `config.json` 配置，支持紧凑运行分包（`catalog-manifest.json`）、关闭字幕时跳过字幕目录、零 DOM 字节直拼词库、剧情按元数据尺寸免开流索引，以及带 SHA-256 校验与自动失效重建的应用内部缓存。
+  - 通过系统存储访问框架（SAF）读取手机外置 `Documents/locales` 目录及 `config.json` 配置，支持紧凑运行分包（`catalog-manifest.json`，含角色/字幕/剧情三类分包）、关闭字幕时跳过字幕目录、零 DOM 字节直拼词库、启动期仅读 `stories/story-index.json`（0 剧情分包读取），以及带 SHA-256 校验与自动失效重建的应用内部缓存（`cache-meta.json` < 1 KiB）。
 
 ## 插件用法
 
@@ -29,7 +29,7 @@
 - **更新 APK**：新版本共存版 APK 可直接覆盖安装，无需卸载旧版。
 - **更新词库**：先将手机中旧的 `Documents/locales/zh-CN` 与旧 `catalog-manifest.json` 移出备份，再放入新版 `Documents-locales.zip` 中的 `zh-CN` 目录与 `catalog-manifest.json`，避免已迁移或废弃的旧词库继续生效。
 - **保留个人设置**：更新词库时可保留手机上原有的 `Documents/locales/config.json`；如希望获取最新注释或新增配置项，可对照新版 `config.json` 合并修改。
-- **自定义译文与缓存自动失效**：应用会将编译后的词库快照缓存在私有免备份目录（`no_backup/fkg-locale-cache/`）以加速日常二次启动。在 `Documents/locales/zh-CN/` 对应目录下修改 JSON、增删剧情 `.bin`、修改 `config.json` 或更新 `catalog-manifest.json` 后，完全退出并重新打开游戏即会自动识别变更并重建缓存；若极少数文件管理器保持了完全相同的字节长度与修改时间，可在桌面长按图标 →「汉化目录」→「清除词库缓存」手动强制重载。
+- **自定义译文与缓存自动失效**：应用会将编译后的词库快照缓存在私有免备份目录（`no_backup/fkg-locale-cache/`）以加速日常二次启动。在 `Documents/locales/zh-CN/` 对应目录下修改任意 JSON（含 `stories/story-index.json` 与剧情分包）、修改 `config.json` 或更新 `catalog-manifest.json` 后，完全退出并重新打开游戏即会自动识别变更并重建缓存；若极少数文件管理器保持了完全相同的字节长度与修改时间，可在桌面长按图标 →「汉化目录」→「清除词库缓存」手动强制重载。
 
 ### 3. 外置配置文件（`config.json`）
 
@@ -59,7 +59,7 @@
 
 ### 4. 外置词库目录结构
 
-仓库内的 `Documents/locales/zh-CN` 采用与 PC 版 `locales/zh-CN` 逐文件一致的**日常维护格式**（每基础角色 1 份 v2 JSON，保留原文与溯源，便于人工维护与审查）；通过 `prepare.py` / `build.ps1` 构建发布的 `Documents-locales.zip` 则自动生成**紧凑运行分包**（96 份紧凑 JSON + `catalog-manifest.json` + 全部剧情 `.bin`，与维护版运行时 100% 等价），同时运行时也兼容用户手动放入的维护版 v2 或旧版 v1 JSON 文件：
+仓库内的 `Documents/locales/zh-CN` 采用与 PC 版 `locales/zh-CN` 逐文件一致的**日常维护格式**（每基础角色 1 份 v2 角色/字幕 JSON，剧情为双语维护 JSON＋开发态 `story-index.json`，保留原文与溯源，便于人工维护与审查）；通过 `prepare.py` / `build.ps1` 构建发布的 `Documents-locales.zip` 则自动生成**紧凑运行分包**（**92 份紧凑 JSON** ＋ `catalog-manifest.json` ＋ `config.json`，共 **94 份文件、0 份 `.bin`**，与维护版运行时 100% 等价），同时运行时也兼容用户手动放入的维护版 `stories/character/*.json`、`stories/main-and-event/*.json` 以及维护版 v2 / 旧版 v1 角色与字幕 JSON：
 
 ```text
 Documents/
@@ -68,25 +68,26 @@ Documents/
     catalog-manifest.json       # 发布分包清单（记录格式版本、各分包体积与 SHA-256 校验值）
     zh-CN/
       ui and others/            # 基础界面、布局、模板、通用菜单与弹窗
-      stages/                   # 主线、活动、终局、地图与关卡提示
+      stages/                   # 主线、活动、终局、鲸鱼艇、地图、剧情标题组合与关卡提示
       items/                    # 道具、素材、兑换券、礼包与礼物
       equipment/                # 装备与附魔
       garden/                   # 庭园装扮、家具与害虫图鉴
       archive/                  # 执务室标题、梗概、用语集、调查报告与季节寄语卡
-      story-meta/               # 剧情路径索引（含同源异名共享映射）与剧情界面译文
-        speakers/               # 两个剧情目录的文件级说话人映射（支持多级子目录）
+      story-meta/               # 剧情相关界面与联动活动词条（旧 story-paths.json 与 speakers/ 已退役）
       flower-memory/            # 花之记忆卡片与能力
       skills/                   # 通用战斗技能、状态与能力关键词
       characters/               # 角色资料（发布包为 characters-001..009.json 分包，维护版为每角色 1 份 v2 JSON）
       voice-subtitles/          # 语音字幕（发布包为 voices-001..003.json 紧凑分包，维护版为每角色 1 份 v2 JSON）
-      character story/          # 角色剧情汉化 .bin（保留原 32 位小写十六进制文件名）
-      main and event story/     # 主线与活动剧情汉化 .bin（保留原 32 位小写十六进制文件名）
+      stories/                  # 剧情 JSON（启动期仅读 story-index.json；发布包为 stories-001..009.json 按需分包，维护版为 character/ 与 main-and-event/）
 ```
 
 > 缺少目录授权、找不到 `zh-CN/ui and others` 或读取词库失败时，应用会给出提示并自动回退到日文原版。
 
 ## 同步与更新记录
 
+- **2026-12-28（v0.7.0，剧情 JSON 化按需分包＋12-28 同步）**：先同步 PC 端 2026-12-27/28 非剧情更新（受保护扭蛋页道具/角色浮窗、满血回合结束能力修订、相册与关卡剧情标题复用机制、花之记忆 2 条与鲸鱼艇任务全量 74 条相册标题及阅读条件），再完成 [FKG剧情JSON化与按需分包重构方案](../FKG插件更新计划汇总/FKG剧情JSON化与按需分包重构方案.md) 安卓端 AS1～AS3 改造（升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
+  - **前端同源化与维护词库迁移（AS1）**：引入与 PC 逐字节一致的 `web/src/shared/story-schema.js` 与 `web/src/hooks/story.js`（**正式取消安卓 `story.js` 平台分叉，安卓专有 JS 文件由 8 份减至 7 份**）；`web/adapter.js` 监听 `story-pack-request` 按需拉取 `__fkg_localization__/stories/<pack>`；`prepare.py` 注入 `story-schema.js` 至 `bootstrap.js`（502.1 KiB）并将维护版 `stories/` 自动打包为 **9 份紧凑剧情分包（`stories-001..009.json`，含 16 位双 SHA-256 指纹 `fp`）＋ 1 份数字索引 `story-index.json`**，与 PC `build-release-locales.mjs` 92/92 份 JSON 逐字节一致；镜像同步全部 30 份双语剧情（962 篇 / 1,068 路径，含联动《再度启程》后篇 5 话）并彻底移除 957 份旧 `.bin`、`story-paths.json` 与 `story-meta/speakers/`，`Documents-locales.zip` 总文件数由 1,055 骤降至 **94 份（-91.1%）**。
+  - **Java 原生层极简改造（AS2）**：`LocaleFiles.java` 移除全部 `.bin` 扫描、`story-paths.json` 校验与 `story-meta/speakers/` 递归，启动期仅将 `stories/story-index.json` 嵌入 `catalog.json` 并将白名单分包元数据纳入 B3 缓存指纹（升级 `CACHE_FORMAT_VERSION = 2`，自动使旧 v1 缓存失效；`cache-meta.json` 由 302 KiB 骤降至 **< 1 KiB**，热启动保持 **2 次** SAF 文件打开，冷启动 0 剧情分包打开）；`GameLocalization.java` 移除 `.bin` 拦截与自定义响应头（官方日文 `.bin` 直连 CDN），改为拦截 `/__fkg_localization__/stories/<pack>.json` 按白名单流式返回 UTF-8 JSON（内置路径穿越 403 防护与未知分包 404 隔离，同时兼容发布分包与维护版目录）。
 - **2026-12-27（v0.6.3，架构升级与启动性能优化）**：追平 PC 端 **0.6.3**（含 0.6.2 共享能力/模板、关键词归一化高亮修复与 v2 词库合并架构），并完成安卓启动链路三阶段深度优化（升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
   - **运行时与统一词库解析（A1～A2）**：同步 7 份核心运行时模块并合并 `dialogs.js` / `scenes-knight.js`（完整保留全部 8 处安卓专有适配）；引入与 PC 共享的 `web/src/shared/locale-schema.js`，使 `web/build-catalog.js` 原生支持 v1 / v2 / 紧凑运行分包；仓库维护版 `Documents/locales/zh-CN/` 镜像同步至 PC 0.6.3（368 份 v2 角色 / 1,097 版本、25 份 v2 语音字幕 / 8,852 键、957 份剧情 BIN / 1,063 路径，共 1,436 份文件）。
   - **紧凑分包与按需跳过（B1）**：`prepare.py` 打包 `Documents-locales.zip` 时默认自动产出 **96 份紧凑 JSON**（9 角色包＋3 字幕包＋84 其他）＋`catalog-manifest.json`＋957 剧情 BIN（共 1,055 文件），并支持 `--locales-only` 与 `--prebuilt-locales`；`LocaleFiles.java` 在 `voiceSubtitles: false` 时跳过 `voice-subtitles/` 遍历与读取（`catalog.json` 载荷从 11.55 MiB 降至 9.39 MiB，关闭字幕时进一步降至 8.09 MiB）。
@@ -131,17 +132,16 @@ Documents/
 
 ### 从 PC 版同步时的维护要点
 
-- `Documents/locales/zh-CN/` 应与 PC 仓库 `locales/zh-CN/`（维护版 v2）保持逐文件一致；`Documents/locales/config.json` 为安卓独有配置，切勿被覆盖删除。
-- `web/src/shared/locale-schema.js` 与 PC 仓库 `src/shared/locale-schema.js` 保持逐字节一致，由 `prepare.py` 注入在 `build-catalog.js` 之前。
-- `web/src/` 中以下 8 个文件包含安卓专有改动，从 PC 版同步代码时需保留对应适配：
+- `Documents/locales/zh-CN/` 应与 PC 仓库 `locales/zh-CN/`（维护版 v2＋双语剧情 `stories/`）保持逐文件一致；`Documents/locales/config.json` 为安卓独有配置，切勿被覆盖删除。
+- `web/src/shared/locale-schema.js`、`web/src/shared/story-schema.js` 与 `web/src/hooks/story.js` 与 PC 仓库对应文件保持逐字节一致；`locale-schema.js` 与 `story-schema.js` 由 `prepare.py` 注入在 `build-catalog.js` 之前。
+- `web/src/` 中以下 7 个文件包含安卓专有改动，从 PC 版同步代码时需保留对应适配：
   1. `web/src/core/bootstrap.js`（装备素材出售/合成排序键回退）
   2. `web/src/hooks/dialogs.js`（购买华灵石顶部 `expiration_text` 的 SP 坐标定位）
   3. `web/src/hooks/layouter.js`（安卓 SP 专属文字边界覆盖与礼物箱 SP 主标题缩字）
   4. `web/src/hooks/menus.js`（手机端排序/筛选按钮与礼物箱排序弹窗适配）
   5. `web/src/hooks/scenes-knight.js`（编队能力行 `installPartyAbilityRows` 的 SP 宽度 `560` 及空安全判断）
   6. `web/src/hooks/scenes-workroom.js`（交换所顶部来源提示 `exchange_lineup_base.Text2` 的 SP 宽度 `784`）
-  7. `web/src/hooks/story.js`（通过 `X-FKG-Localized-Story` / `X-FKG-Story-File` 响应头识别本地剧情与共享译件文件名）
-  8. `web/src/hooks/voice-subtitles.js`（安卓新版首页字幕框 `revisedHome.y = 402`）
+  7. `web/src/hooks/voice-subtitles.js`（安卓新版首页字幕框 `revisedHome.y = 402`）
 - 若 PC 端 `background.js` 中的 `buildCatalog` 或 `manifest.json` 脚本加载顺序有变更，需同步更新 `web/build-catalog.js` 与 `web/runtime-order.json`。
 - 如仅更新外置词库包而无需重新编译 APK，可直接运行 `python prepare.py --locales-only <输出路径>/Documents-locales.zip` 生成紧凑分包压缩包；如希望在 `build.ps1` 中直接复用 PC 端 `tools/build-release-locales.mjs` 的产出目录，可附加 `-PrebuiltLocales <目录>` 参数。
 
