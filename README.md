@@ -1,6 +1,8 @@
 # 花騎士A 安卓汉化（基于 PC 版移植）
 
-本项目是《FLOWER KNIGHT GIRL》（花騎士A **1.9.29**）的安卓共存版简体中文汉化插件，基于 PC 端浏览器扩展 [fkg-edge-localization](https://github.com/ARS1113/fkg-edge-localization)（**0.7.0** 及 2026-12-28 剧情标题/能力同步）移植并持续同步。
+本项目是《FLOWER KNIGHT GIRL》（花騎士A **1.9.29**）的安卓共存版简体中文汉化插件，基于 PC 端浏览器扩展 [fkg-edge-localization](https://github.com/ARS1113/fkg-edge-localization)（**0.7.1**）移植并持续同步。
+
+> **下载引导**：普通安装与更新请直接前往 [GitHub Releases](https://github.com/ARS1113/fkg-android-localization/releases) 下载最新**签名共存版 APK** 与配套的紧凑分包词库 **`Documents-locales.zip`**。**仅当需要自行构建 APK、修改词库或参与维护时**，再从 `main` 分支拉取或下载源码。
 
 - **应用名称**：`花騎士A test`
 - **共存包名**：`jp.co.dmm.games.flower.test`（可与原版 `jp.co.dmm.games.flower` 同时安装，互不覆盖）
@@ -84,7 +86,7 @@ Documents/
 
 ## 同步与更新记录
 
-- **2026-12-28（v0.7.0 第二版，架构去重、组合式匹配与实机问题修复同步）**：同步 PC 端架构去重与组合式匹配 1～4 批优化（提交 `c4d71f0`）、72 条多行能力措辞统一、PC 实机验收修复（任务完成弹窗动态名、活动维护倒计时、活动货币交换所、素材仓库剩余经验、探索结算与突袭恢复模板统一、庭院 5 款小游戏 34 项任务组合匹配）及上下游模板口径对齐（升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
+- **2026-12-28（v0.7.1，架构去重、组合式匹配与实机问题修复同步）**：同步 PC 版 **0.7.1**（架构去重与组合式匹配 1～4 批优化、72 条多行能力措辞与 `スキル発動率:` 统一、PC 实机验收修复——含任务完成弹窗动态名、活动维护倒计时、活动货币交换所、素材仓库剩余经验、探索结算与突袭恢复模板统一、庭院 5 款小游戏 34 项任务组合匹配——及上下游模板口径对齐，升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
   - **运行时与打包同步**：同步 7 份共享前端脚本并合并 4 份安卓专有脚本（完整保留全部 7 处安卓 SP 专属适配，`bootstrap.js` 体积保持 **501.5 KiB**）；`web/build-catalog.js` 接入合并菜单 `menus.json`、`equipmentSeriesBases`（195 套装备四件套展开）、`entryGroups`、`leaderCard.conditionGroups` 与 `{ stripReview: true }`；`prepare.py` 在打包角色分包时自动剥离 `loginBonusEntries` / `loginBonusReview` 复核字段并移除已退役的 `story-meta/`；`src/LocaleFiles.java` 移除 `story-meta` 扫描。
   - **词库精简成效**：发布态 `Documents-locales.zip` 总文件数由 94 份进一步降至 **72 份（70 份紧凑 JSON＋清单＋配置）**，其中非分包 JSON 由 70 份合并为 **52 份**，角色分包由 9 份（4.43 MB）压缩至 **5 份（2.51 MB，-43.4%）**，与 PC `build-release-locales.mjs` 产出 70/70 份 JSON 逐字节一致。
 - **2026-12-28（v0.7.0，剧情 JSON 化按需分包＋12-28 同步）**：先同步 PC 端 2026-12-27/28 非剧情更新（受保护扭蛋页道具/角色浮窗、满血回合结束能力修订、相册与关卡剧情标题复用机制、花之记忆 2 条与鲸鱼艇任务全量 74 条相册标题及阅读条件），再完成 [FKG剧情JSON化与按需分包重构方案](../FKG插件更新计划汇总/FKG剧情JSON化与按需分包重构方案.md) 安卓端 AS1～AS3 改造（升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
