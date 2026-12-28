@@ -59,7 +59,7 @@
 
 ### 4. 外置词库目录结构
 
-仓库内的 `Documents/locales/zh-CN` 采用与 PC 版 `locales/zh-CN` 逐文件一致的**日常维护格式**（每基础角色 1 份 v2 角色/字幕 JSON，剧情为双语维护 JSON＋开发态 `story-index.json`，保留原文与溯源，便于人工维护与审查）；通过 `prepare.py` / `build.ps1` 构建发布的 `Documents-locales.zip` 则自动生成**紧凑运行分包**（**92 份紧凑 JSON** ＋ `catalog-manifest.json` ＋ `config.json`，共 **94 份文件、0 份 `.bin`**，与维护版运行时 100% 等价），同时运行时也兼容用户手动放入的维护版 `stories/character/*.json`、`stories/main-and-event/*.json` 以及维护版 v2 / 旧版 v1 角色与字幕 JSON：
+仓库内的 `Documents/locales/zh-CN` 采用与 PC 版 `locales/zh-CN` 逐文件一致的**日常维护格式**（每基础角色 1 份 v2 角色/字幕 JSON，剧情为双语维护 JSON＋开发态 `story-index.json`，保留原文与溯源，便于人工维护与审查）；通过 `prepare.py` / `build.ps1` 构建发布的 `Documents-locales.zip` 则自动生成**紧凑运行分包**（**70 份紧凑 JSON** ＋ `catalog-manifest.json` ＋ `config.json`，共 **72 份文件、0 份 `.bin`**，与维护版运行时 100% 等价），同时运行时也兼容用户手动放入的维护版 `stories/character/*.json`、`stories/main-and-event/*.json` 以及维护版 v2 / 旧版 v1 角色与字幕 JSON：
 
 ```text
 Documents/
@@ -67,16 +67,15 @@ Documents/
     config.json                 # 安卓端开关与字幕透明度配置
     catalog-manifest.json       # 发布分包清单（记录格式版本、各分包体积与 SHA-256 校验值）
     zh-CN/
-      ui and others/            # 基础界面、布局、模板、通用菜单与弹窗
+      ui and others/            # 基础界面、布局、模板、合并菜单（menus.json）与弹窗
       stages/                   # 主线、活动、终局、鲸鱼艇、地图、剧情标题组合与关卡提示
-      items/                    # 道具、素材、兑换券、礼包与礼物
-      equipment/                # 装备与附魔
+      items/                    # 道具、合并素材（materials.json）、兑换券、礼包与礼物
+      equipment/                # 合并装备（equipment-items.json）与附魔
       garden/                   # 庭园装扮、家具与害虫图鉴
       archive/                  # 执务室标题、梗概、用语集、调查报告与季节寄语卡
-      story-meta/               # 剧情相关界面与联动活动词条（旧 story-paths.json 与 speakers/ 已退役）
       flower-memory/            # 花之记忆卡片与能力
       skills/                   # 通用战斗技能、状态与能力关键词
-      characters/               # 角色资料（发布包为 characters-001..009.json 分包，维护版为每角色 1 份 v2 JSON）
+      characters/               # 角色资料（发布包为 characters-001..005.json 分包，维护版为每角色 1 份 v2 JSON）
       voice-subtitles/          # 语音字幕（发布包为 voices-001..003.json 紧凑分包，维护版为每角色 1 份 v2 JSON）
       stories/                  # 剧情 JSON（启动期仅读 story-index.json；发布包为 stories-001..009.json 按需分包，维护版为 character/ 与 main-and-event/）
 ```
@@ -85,6 +84,9 @@ Documents/
 
 ## 同步与更新记录
 
+- **2026-12-28（v0.7.0 第二版，架构去重、组合式匹配与实机问题修复同步）**：同步 PC 端架构去重与组合式匹配 1～4 批优化（提交 `c4d71f0`）、72 条多行能力措辞统一、PC 实机验收修复（任务完成弹窗动态名、活动维护倒计时、活动货币交换所、素材仓库剩余经验、探索结算与突袭恢复模板统一、庭院 5 款小游戏 34 项任务组合匹配）及上下游模板口径对齐（升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
+  - **运行时与打包同步**：同步 7 份共享前端脚本并合并 4 份安卓专有脚本（完整保留全部 7 处安卓 SP 专属适配，`bootstrap.js` 体积保持 **501.5 KiB**）；`web/build-catalog.js` 接入合并菜单 `menus.json`、`equipmentSeriesBases`（195 套装备四件套展开）、`entryGroups`、`leaderCard.conditionGroups` 与 `{ stripReview: true }`；`prepare.py` 在打包角色分包时自动剥离 `loginBonusEntries` / `loginBonusReview` 复核字段并移除已退役的 `story-meta/`；`src/LocaleFiles.java` 移除 `story-meta` 扫描。
+  - **词库精简成效**：发布态 `Documents-locales.zip` 总文件数由 94 份进一步降至 **72 份（70 份紧凑 JSON＋清单＋配置）**，其中非分包 JSON 由 70 份合并为 **52 份**，角色分包由 9 份（4.43 MB）压缩至 **5 份（2.51 MB，-43.4%）**，与 PC `build-release-locales.mjs` 产出 70/70 份 JSON 逐字节一致。
 - **2026-12-28（v0.7.0，剧情 JSON 化按需分包＋12-28 同步）**：先同步 PC 端 2026-12-27/28 非剧情更新（受保护扭蛋页道具/角色浮窗、满血回合结束能力修订、相册与关卡剧情标题复用机制、花之记忆 2 条与鲸鱼艇任务全量 74 条相册标题及阅读条件），再完成 [FKG剧情JSON化与按需分包重构方案](../FKG插件更新计划汇总/FKG剧情JSON化与按需分包重构方案.md) 安卓端 AS1～AS3 改造（升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
   - **前端同源化与维护词库迁移（AS1）**：引入与 PC 逐字节一致的 `web/src/shared/story-schema.js` 与 `web/src/hooks/story.js`（**正式取消安卓 `story.js` 平台分叉，安卓专有 JS 文件由 8 份减至 7 份**）；`web/adapter.js` 监听 `story-pack-request` 按需拉取 `__fkg_localization__/stories/<pack>`；`prepare.py` 注入 `story-schema.js` 至 `bootstrap.js`（502.1 KiB）并将维护版 `stories/` 自动打包为 **9 份紧凑剧情分包（`stories-001..009.json`，含 16 位双 SHA-256 指纹 `fp`）＋ 1 份数字索引 `story-index.json`**，与 PC `build-release-locales.mjs` 92/92 份 JSON 逐字节一致；镜像同步全部 30 份双语剧情（962 篇 / 1,068 路径，含联动《再度启程》后篇 5 话）并彻底移除 957 份旧 `.bin`、`story-paths.json` 与 `story-meta/speakers/`，`Documents-locales.zip` 总文件数由 1,055 骤降至 **94 份（-91.1%）**。
   - **Java 原生层极简改造（AS2）**：`LocaleFiles.java` 移除全部 `.bin` 扫描、`story-paths.json` 校验与 `story-meta/speakers/` 递归，启动期仅将 `stories/story-index.json` 嵌入 `catalog.json` 并将白名单分包元数据纳入 B3 缓存指纹（升级 `CACHE_FORMAT_VERSION = 2`，自动使旧 v1 缓存失效；`cache-meta.json` 由 302 KiB 骤降至 **< 1 KiB**，热启动保持 **2 次** SAF 文件打开，冷启动 0 剧情分包打开）；`GameLocalization.java` 移除 `.bin` 拦截与自定义响应头（官方日文 `.bin` 直连 CDN），改为拦截 `/__fkg_localization__/stories/<pack>.json` 按白名单流式返回 UTF-8 JSON（内置路径穿越 403 防护与未知分包 404 隔离，同时兼容发布分包与维护版目录）。

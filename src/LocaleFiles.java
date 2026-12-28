@@ -37,7 +37,7 @@ final class LocaleFiles {
     private static final String CACHE_CATALOG_FILE = "catalog.json";
     private static final int CACHE_FORMAT_VERSION = 2;
     private static final String[] TEXT_FOLDERS = {
-            "ui", "stages", "items", "equipment", "garden", "archive", "story-meta",
+            "ui", "stages", "items", "equipment", "garden", "archive",
             "flower-memory", "skills", "characters", "voice-subtitles"
     };
     private static final Pattern SAFE_STORY_PACK =

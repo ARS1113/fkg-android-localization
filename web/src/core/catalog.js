@@ -9,6 +9,64 @@
     ["［", "］", "［", "］"],
   ];
 
+  const characterDerivedItemSuffixes = [
+    ["の技花", "的技花"],
+    ["の装花", "的装花"],
+    ["の封印石", "封印石"],
+    ["の再封石", "再封石"],
+  ];
+
+  const equipmentSeriesParts = [
+    ["指輪", "戒指"],
+    ["腕輪", "手镯"],
+    ["首飾り", "项链"],
+    ["耳飾り", "耳饰"],
+  ];
+
+  function expandEquipmentSeriesBases(seriesBases, materialEntries) {
+    if (!seriesBases || typeof seriesBases !== "object") return;
+    for (const [baseJa, spec] of Object.entries(seriesBases)) {
+      if (!baseJa) continue;
+      const baseZh = typeof spec === "string" ? spec : Array.isArray(spec) && typeof spec[0] === "string" ? spec[0] : "";
+      if (!baseZh.trim()) continue;
+      const allowed = Array.isArray(spec) && Array.isArray(spec[1]) ? new Set(spec[1]) : null;
+      for (let i = 0; i < equipmentSeriesParts.length; i++) {
+        const [partJa, partZh] = equipmentSeriesParts[i];
+        if (allowed && !allowed.has(partJa)) continue;
+        const key = baseJa + partJa;
+        if (!Object.hasOwn(materialEntries, key)) materialEntries[key] = baseZh + partZh;
+      }
+    }
+  }
+
+  function isOfficialCharacterProfile(profile) {
+    if (!profile || profile.skinNames) return false;
+    const ids = profile.masterCharacterIds;
+    if (!Array.isArray(ids)) return false;
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      if (Number.isInteger(id) && id >= 100000 && id < 10000000) return true;
+    }
+    return false;
+  }
+
+  function expandCharacterDerivedItems(characters, materialEntries) {
+    for (let i = 0; i < characters.length; i++) {
+      const profile = characters[i];
+      if (!isOfficialCharacterProfile(profile)) continue;
+      const baseName = profile.baseName;
+      const displayName = profile.displayName;
+      if (typeof baseName !== "string" || !baseName || typeof displayName !== "string" || !displayName) continue;
+      const variant = typeof profile.variant === "string" ? profile.variant : "";
+      const canonicalJa = variant ? `${baseName}(${variant})` : baseName;
+      for (let j = 0; j < characterDerivedItemSuffixes.length; j++) {
+        const [sufJa, sufZh] = characterDerivedItemSuffixes[j];
+        const key = canonicalJa + sufJa;
+        if (!Object.hasOwn(materialEntries, key)) materialEntries[key] = displayName + sufZh;
+      }
+    }
+  }
+
   function parseProfileDisplayName(profile) {
     if (typeof profile?.baseName !== "string" || !profile.baseName ||
         typeof profile.displayName !== "string" || !profile.displayName) {
@@ -43,6 +101,15 @@
     if (!variant) {
       derivedNames = [baseName];
       merged[baseName] = baseZh;
+      const rawRarity = profile.rarity;
+      if (rawRarity !== undefined) {
+        const rarities = Array.isArray(rawRarity) ? rawRarity : [rawRarity];
+        for (let i = 0; i < rarities.length; i++) {
+          const r = rarities[i];
+          if (!Number.isInteger(r) || r < 1 || r > 6) continue;
+          merged[`★${r}${baseName}`] = `★${r}${baseZh}`;
+        }
+      }
     } else {
       derivedNames = [
         `${baseName}(${variant})`,
@@ -57,6 +124,11 @@
       merged[derivedNames[2]] = `${baseZh}[${variantZh}]`;
       merged[derivedNames[3]] = `${baseZh}［${variantZh}］`;
       merged[derivedNames[5]] = `${baseZh}　${variantZh}`;
+      merged[variant] = variantZh;
+      merged[`(${variant})`] = `(${variantZh})`;
+      merged[`（${variant}）`] = `（${variantZh}）`;
+      merged[`[${variant}]`] = `[${variantZh}]`;
+      merged[`［${variant}］`] = `［${variantZh}］`;
       const rawRarity = profile.rarity;
       if (rawRarity !== undefined) {
         const rarities = Array.isArray(rawRarity) ? rawRarity : [rawRarity];
@@ -89,6 +161,9 @@
   }
 
   function expandParameterizedEntries(groups, target) {
+    const onEntry = typeof target === "function" ? target : (ja, zh) => {
+      if (!Object.hasOwn(target, ja)) target[ja] = zh;
+    };
     for (const group of Array.isArray(groups) ? groups : []) {
       if (typeof group?.ja !== "string" || typeof group?.zh !== "string" || !Array.isArray(group.values)) continue;
       for (const raw of group.values) {
@@ -97,7 +172,7 @@
           Object.hasOwn(params, name) ? String(params[name]) : m);
         const ja = fill(group.ja);
         const zh = fill(group.zh);
-        if (ja && zh && !Object.hasOwn(target, ja)) target[ja] = zh;
+        if (ja && zh) onEntry(ja, zh, group);
       }
     }
   }
@@ -117,6 +192,13 @@
           ui.scopedEntries[scope] ??= Object.create(null);
           expandParameterizedEntries(groups, ui.scopedEntries[scope]);
         }
+        if (Array.isArray(ui.entryGroups) && ui.entryGroups.length) {
+          expandParameterizedEntries(ui.entryGroups, ui.entries);
+        }
+        if (Array.isArray(ui.leaderCard?.conditionGroups) && ui.leaderCard.conditionGroups.length) {
+          ui.leaderCard.conditions ??= Object.create(null);
+          expandParameterizedEntries(ui.leaderCard.conditionGroups, ui.leaderCard.conditions);
+        }
         const keywordDerivedCharEntries = Object.create(null);
         const keywordDerivedRich = [];
         for (const row of Array.isArray(ui.keywordDescriptions) ? ui.keywordDescriptions : []) {
@@ -132,15 +214,20 @@
           if (!Object.hasOwn(ui.entries, ja)) ui.entries[ja] = zh;
           keywordDerivedCharEntries[ja] = zh;
         }
+        const addUnambiguous = (map, key, value) => {
+          if (!map.has(key)) { map.set(key, value); return; }
+          const prev = map.get(key);
+          if (prev === value || prev === undefined) return;
+          if (Array.isArray(prev) && Array.isArray(value) && prev[0] === value[0] && (prev[1] ?? null) === (value[1] ?? null)) return;
+          map.set(key, undefined);
+        };
         ui.staticTextTemplates = Object.create(null);
         ui.normalizedEntries = new Map();
         const blocked = new Set(ui.normalizedBlocklist ?? []);
         for (const [key, value] of Object.entries(ui.entries)) {
           if (ns.api.tags(key).length || key.length < 2) continue;
           const normalized = ns.api.compact(key.normalize("NFKC"));
-          if (blocked.has(normalized)) continue;
-          if (!ui.normalizedEntries.has(normalized)) ui.normalizedEntries.set(normalized, value);
-          else if (ui.normalizedEntries.get(normalized) !== value) ui.normalizedEntries.set(normalized, undefined);
+          if (!blocked.has(normalized)) addUnambiguous(ui.normalizedEntries, normalized, value);
         }
         const compile = (rules) => (rules ?? []).flatMap(([pattern, replacement, literalCaptures]) => {
           try { return [[new RegExp(pattern, 'u'), replacement, literalCaptures]]; }
@@ -182,15 +269,13 @@
         for (const [key, value] of Object.entries(ui.equipmentLevelBases)) {
           if (typeof value !== "string" || !value.trim()) continue;
           if (!Object.hasOwn(ui.materialEntries, key)) ui.materialEntries[key] = value;
-          const normalized = ns.api.compact(key.normalize("NFKC"));
-          if (!ui.normalizedEquipmentLevelBases.has(normalized)) ui.normalizedEquipmentLevelBases.set(normalized, value);
-          else if (ui.normalizedEquipmentLevelBases.get(normalized) !== value) ui.normalizedEquipmentLevelBases.set(normalized, undefined);
+          addUnambiguous(ui.normalizedEquipmentLevelBases, ns.api.compact(key.normalize("NFKC")), value);
         }
+        expandEquipmentSeriesBases(ui.equipmentSeriesBases, ui.materialEntries);
+        expandCharacterDerivedItems(characters, ui.materialEntries);
         ui.normalizedItemEntries = new Map();
         for (const [key, value] of Object.entries({ ...ui.materialEntries, ...ui.giftEntries })) {
-          const normalized = ns.api.compact(key.normalize("NFKC"));
-          if (!ui.normalizedItemEntries.has(normalized)) ui.normalizedItemEntries.set(normalized, value);
-          else if (ui.normalizedItemEntries.get(normalized) !== value) ui.normalizedItemEntries.set(normalized, undefined);
+          addUnambiguous(ui.normalizedItemEntries, ns.api.compact(key.normalize("NFKC")), value);
         }
         if (ui.enchant?.prefixes && ui.enchant.templates) {
           ui.enchant.sortedPrefixes = Object.keys(ui.enchant.prefixes).sort((a, b) => b.length - a.length);
@@ -198,13 +283,6 @@
         const character = { entries: Object.create(null), normalizedEntries: new Map(), nameLabels: new Map(),
           baseNameLabels: new Map(), keywords: Object.create(null), normalizedKeywords: new Map(), names: [], skinNames: new Map() };
         const abilities = new Map();
-        const addUnambiguous = (map, key, value) => {
-          if (!map.has(key)) { map.set(key, value); return; }
-          const prev = map.get(key);
-          if (prev === value || prev === undefined) return;
-          if (Array.isArray(prev) && Array.isArray(value) && prev[0] === value[0] && (prev[1] ?? null) === (value[1] ?? null)) return;
-          map.set(key, undefined);
-        };
         ui.normalizedGardenEntries = new Map();
         for (const [key, value] of Object.entries(ui.gardenItemEntries)) {
           if (!ns.api.tags(key).length) addUnambiguous(ui.normalizedGardenEntries, ns.api.compact(key.normalize("NFKC")), value);
@@ -256,20 +334,18 @@
           if (!Array.isArray(row) || typeof row[0] !== "string" || typeof row[1] !== "string") continue;
           addUnambiguous(abilities, ns.api.abilityKey(row[0]), [row[1], row[2]]);
         }
-        for (const group of Array.isArray(characterShared?.abilityGroups) ? characterShared.abilityGroups : []) {
-          if (typeof group?.ja !== "string" || typeof group?.zh !== "string" || !Array.isArray(group.values)) continue;
+        expandParameterizedEntries(characterShared?.abilityGroups, (ja, zh, group) => {
           const width = typeof group.width === "number" && Number.isFinite(group.width) ? group.width : undefined;
-          for (const raw of group.values) {
-            const params = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : { n: raw };
-            const fill = (tpl) => tpl.replace(/\{([A-Za-z0-9_]+)\}/gu, (m, name) =>
-              Object.hasOwn(params, name) ? String(params[name]) : m);
-            const ja = fill(group.ja);
-            const zh = fill(group.zh);
-            if (ja && zh) addUnambiguous(abilities, ns.api.abilityKey(ja), [zh, width]);
-          }
-        }
+          addUnambiguous(abilities, ns.api.abilityKey(ja), [zh, width]);
+        });
+        const derivedGlobalSuffixes = new Map();
         for (const profile of characters) {
+          const rawEntries = profile.entries && typeof profile.entries === "object" ? profile.entries : null;
           expandCharacterProfile(profile);
+          const variant = typeof profile.variant === "string" ? profile.variant : "";
+          const suffixKeys = variant
+            ? new Set([variant, `(${variant})`, `（${variant}）`, `[${variant}]`, `［${variant}］`])
+            : null;
           // Index definitions only. References and review notes never create resources.
           if (profile.baseName && profile.loginBonusVoiceEntries) {
             const voices = loginVoices.get(profile.baseName) ?? new Map();
@@ -282,6 +358,12 @@
           for (const name of profile.names) addUnambiguous(character.nameLabels, ns.api.compact(name.normalize("NFKC")), profile.displayName);
           for (const [key, value] of Object.entries(profile.entries ?? {})) {
             if (typeof value !== "string" || !value.trim()) continue;
+            if (suffixKeys?.has(key) && (!rawEntries || !Object.hasOwn(rawEntries, key))) {
+              let values = derivedGlobalSuffixes.get(key);
+              if (!values) derivedGlobalSuffixes.set(key, values = new Set());
+              values.add(value);
+              continue;
+            }
             addUnambiguous(exact, key, value);
             addUnambiguous(character.normalizedEntries, ns.api.compact(key.normalize("NFKC")), value);
           }
@@ -310,6 +392,13 @@
             if (!Array.isArray(row) || typeof row[0] !== "string" || typeof row[1] !== "string") continue;
             addUnambiguous(abilities, ns.api.abilityKey(row[0]), [row[1], row[2]]);
           }
+        }
+        for (const [key, values] of derivedGlobalSuffixes) {
+          if (values.size !== 1) continue;
+          const [onlyValue] = values;
+          if (exact.has(key) && exact.get(key) !== onlyValue) continue;
+          addUnambiguous(exact, key, onlyValue);
+          addUnambiguous(character.normalizedEntries, ns.api.compact(key.normalize("NFKC")), onlyValue);
         }
         for (const profile of characters) {
           if (typeof profile.baseName === "string" && profile.baseName && !profile.variant && typeof profile.displayName === "string") {
@@ -524,7 +613,24 @@
         case "name:gardenTerm":
           return translateTemplateArg(value, gardenTerm);
         case "name:mission":
-          return ns.api.getMissionEntry?.(value) ?? value;
+          return ns.api.translateMissionText?.(value) ?? ns.api.getMissionEntry?.(value) ?? value;
+        case "name:quest": {
+          const key = normalize(value);
+          if (!key) return value;
+          const character = ns.state.catalog.character;
+          const target = Object.hasOwn(character.entries, key) ? character.entries[key] :
+            character.normalizedEntries.get(ns.api.compact(key.normalize("NFKC")));
+          return typeof target === "string" && numbers(key) === numbers(target) && sameTags(key, target)
+            ? value.replace(key, () => target) : value;
+        }
+        case "name:stage": {
+          const key = normalize(value);
+          if (!key) return value;
+          const target = Object.hasOwn(ui.entries, key) ? ui.entries[key] :
+            ui.normalizedEntries?.get(ns.api.compact(key.normalize("NFKC")));
+          return typeof target === "string" && numbers(key) === numbers(target) && sameTags(key, target)
+            ? value.replace(key, () => target) : value;
+        }
         case "rich": {
           const exact = ui.htmlEntries?.[value];
           if (typeof exact === "string" && numbers(value) === numbers(exact) && sameTags(value, exact)) return exact;
@@ -620,10 +726,14 @@
           const source = original.apply(this, args);
           if (typeof source !== "string") return source;
           const values = args.map((arg, index) => resolveTemplateArg(arg, argTypes?.[index]));
-          if (spec.template.includes("{4}") && values.length === 4 &&
-              args[1] !== "" && args[2] !== "" && args[1] != null && args[2] != null &&
-              Number.isFinite(Number(args[1])) && Number.isFinite(Number(args[2]))) {
-            values.push(String(Number(args[2]) - Number(args[1])));
+          if (spec.template.includes("{4}") && values.length === 4) {
+            const [fromIdx, subIdx] = Array.isArray(spec.remainingArgs) ? spec.remainingArgs : [2, 1];
+            const fromVal = args[fromIdx];
+            const subVal = args[subIdx];
+            if (fromVal !== "" && subVal !== "" && fromVal != null && subVal != null &&
+                Number.isFinite(Number(fromVal)) && Number.isFinite(Number(subVal))) {
+              values.push(String(Number(fromVal) - Number(subVal)));
+            }
           }
           const output = spec.template.replace(/\{(\d+)\}/gu, (slot, index) =>
             Number(index) < values.length ? values[index] : slot);

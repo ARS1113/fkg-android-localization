@@ -41,7 +41,6 @@ COPY_JSON_FOLDERS = (
     "equipment",
     "garden",
     "archive",
-    "story-meta",
     "flower-memory",
     "skills",
 )
@@ -196,7 +195,7 @@ def is_valid_character_record(record):
 
 
 def strip_wrapper_meta(record):
-    return {k: v for k, v in record.items() if k not in ("schemaVersion", "samePersonId")}
+    return {k: v for k, v in record.items() if k not in ("schemaVersion", "samePersonId", "loginBonusEntries", "loginBonusReview")}
 
 
 def extract_character_records(char_dir, allow_v1=False):
