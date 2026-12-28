@@ -16,13 +16,10 @@ import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 public final class GameLocalization {
     private static final String TAG = "FKG-Localization";
@@ -31,8 +28,7 @@ public final class GameLocalization {
     private static final String PAGE = PRODUCT + "index.html";
     private static final String CATALOG = PRODUCT + "__fkg_localization__/catalog.json";
     private static final String FONT = PRODUCT + "__fkg_localization__/NotoSansSC.ttf";
-    private static final Pattern STORY_PATH =
-            Pattern.compile(PRODUCT + "(assets/event/(?:[a-zA-Z0-9_-]+/)*([a-f0-9]{32}\\.bin))");
+    private static final String STORY_PACK_PREFIX = PRODUCT + "__fkg_localization__/stories/";
     private static final int MAX_SCRIPT_BYTES = 1024 * 1024;
     private static final Map<WebView, State> STATES = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -134,33 +130,36 @@ public final class GameLocalization {
                         Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
             }
         }
-        Matcher match = STORY_PATH.matcher(path);
-        if (!match.matches()) return null;
-        String relativePath = match.group(1);
-        String remoteFile = match.group(2);
-        LocaleFiles.Story story = snapshot.storiesByPath.get(relativePath);
-        if (story == null) story = snapshot.fallbackStoriesByName.get(remoteFile);
-        if (story == null) return null;
-        try {
-            InputStream stream = view.getContext().getContentResolver().openInputStream(story.document);
-            if (stream == null) throw new FileNotFoundException(story.localFile);
-            Map<String, String> headers = new HashMap<>();
-            headers.put("Cache-Control", "no-store");
-            headers.put("X-FKG-Localized-Story", "1");
-            headers.put("X-FKG-Story-File", story.localFile);
-            if (story.main) headers.put("X-FKG-Main-Story", story.localFile);
-            return new WebResourceResponse("application/octet-stream", null, 200, "OK",
-                    headers, stream);
-        } catch (Exception error) {
-            Log.w(TAG, "Localized story unavailable: " + relativePath + " -> " + story.localFile, error);
-            MAIN.post(() -> {
-                if (state.snapshot != snapshot || state.reportedStoryFailure) return;
-                state.reportedStoryFailure = true;
-                Toast.makeText(view.getContext().getApplicationContext(),
-                        "无法读取外置剧情，正在加载原版剧情。", Toast.LENGTH_LONG).show();
-            });
-            return null;
+        if (path.startsWith(STORY_PACK_PREFIX)) {
+            Map<String, String> headers = Collections.singletonMap("Cache-Control", "no-store");
+            String pack = path.substring(STORY_PACK_PREFIX.length());
+            if (!LocaleFiles.isSafeStoryPackPath(pack)) {
+                return new WebResourceResponse("application/json", "UTF-8", 403, "Forbidden",
+                        headers, new ByteArrayInputStream(new byte[0]));
+            }
+            Uri packUri = snapshot.storyPackUris.get(pack);
+            if (packUri == null) {
+                return new WebResourceResponse("application/json", "UTF-8", 404, "Not Found",
+                        headers, new ByteArrayInputStream(new byte[0]));
+            }
+            try {
+                InputStream stream = view.getContext().getContentResolver().openInputStream(packUri);
+                if (stream == null) throw new FileNotFoundException(pack);
+                return new WebResourceResponse("application/json", "UTF-8", 200, "OK",
+                        headers, stream);
+            } catch (Exception error) {
+                Log.w(TAG, "Localized story pack unavailable: " + pack, error);
+                MAIN.post(() -> {
+                    if (state.snapshot != snapshot || state.reportedStoryFailure) return;
+                    state.reportedStoryFailure = true;
+                    Toast.makeText(view.getContext().getApplicationContext(),
+                            "无法读取外置剧情分包，正在加载原版剧情。", Toast.LENGTH_LONG).show();
+                });
+                return new WebResourceResponse("application/json", "UTF-8", 500, "Internal Server Error",
+                        headers, new ByteArrayInputStream(new byte[0]));
+            }
         }
+        return null;
     }
 
     private static boolean isGamePage(String url) {

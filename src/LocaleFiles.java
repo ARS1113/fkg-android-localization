@@ -18,19 +18,12 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.Deque;
-import java.util.HashSet;
-import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Pattern;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -42,22 +35,21 @@ final class LocaleFiles {
     private static final String CACHE_DIR_NAME = "fkg-locale-cache";
     private static final String CACHE_META_FILE = "cache-meta.json";
     private static final String CACHE_CATALOG_FILE = "catalog.json";
-    private static final int CACHE_FORMAT_VERSION = 1;
+    private static final int CACHE_FORMAT_VERSION = 2;
     private static final String[] TEXT_FOLDERS = {
             "ui", "stages", "items", "equipment", "garden", "archive", "story-meta",
             "flower-memory", "skills", "characters", "voice-subtitles"
     };
-    private static final String MAIN_STORIES = "main and event story";
-    private static final String[] STORY_FOLDERS = {"character story", MAIN_STORIES};
-    private static final Pattern STORY_NAME = Pattern.compile("[a-f0-9]{32}\\.bin");
-    private static final Pattern VALID_STORY_PATH =
-            Pattern.compile("assets/event/(?:[a-zA-Z0-9_-]+/)*[a-f0-9]{32}\\.bin");
-    private static final Set<String> SHARED_STORY_ROOTS =
-            new HashSet<>(Arrays.asList("assets/event/new/", "assets/event/story/"));
+    private static final Pattern SAFE_STORY_PACK =
+            Pattern.compile("^(?:stories-\\d{3}|(?:character|main-and-event)/[a-z0-9][a-z0-9_-]*)\\.json$");
     private static final int MAX_JSON_BYTES = 2 * 1024 * 1024;
     private static final int MAX_CACHE_CATALOG_BYTES = 32 * 1024 * 1024;
     private static final int MAX_JSON_DEPTH = 128;
     private static final byte[] HEX = "0123456789abcdef".getBytes(StandardCharsets.US_ASCII);
+
+    static boolean isSafeStoryPackPath(String pack) {
+        return pack != null && SAFE_STORY_PACK.matcher(pack).matches();
+    }
 
     static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences("fkg-android-localization", Context.MODE_PRIVATE);
@@ -128,25 +120,12 @@ final class LocaleFiles {
             if (voiceSubtitles || !"voice-subtitles".equals(folder)) {
                 Entry directory = folder.equals("ui") ? ui : directories.get(folder + "/");
                 if (directory != null && directory.dir) {
-                    boolean allowSpeakersSubdirs = "story-meta".equals(folder);
-                    Deque<String[]> queue = new ArrayDeque<>();
-                    queue.add(new String[] {directory.id, ""});
-                    while (!queue.isEmpty()) {
-                        String[] current = queue.removeFirst();
-                        String currentDir = current[0];
-                        String prefix = current[1];
-                        for (Map.Entry<String, Entry> item : list(resolver, tree, currentDir).entrySet()) {
-                            String name = item.getKey();
-                            Entry entry = item.getValue();
-                            if (entry.dir) {
-                                String dirName = name.substring(0, name.length() - 1);
-                                if (allowSpeakersSubdirs && (!prefix.isEmpty() || "speakers".equals(dirName))) {
-                                    queue.addLast(new String[] {entry.id, prefix + dirName + "/"});
-                                }
-                            } else if (name.endsWith(".json")) {
-                                if (entry.size < 0L || entry.lastModified <= 0L) cacheable = false;
-                                folderFiles.add(new ScannedFile(prefix + name, entry));
-                            }
+                    for (Map.Entry<String, Entry> item : list(resolver, tree, directory.id).entrySet()) {
+                        String name = item.getKey();
+                        Entry entry = item.getValue();
+                        if (!entry.dir && name.endsWith(".json")) {
+                            if (entry.size < 0L || entry.lastModified <= 0L) cacheable = false;
+                            folderFiles.add(new ScannedFile(name, entry));
                         }
                     }
                 }
@@ -155,28 +134,40 @@ final class LocaleFiles {
             textFiles.put(folder, folderFiles);
         }
 
-        Map<String, ScannedStory> scannedStories = new LinkedHashMap<>();
-        for (String folder : STORY_FOLDERS) {
-            Entry storyDir = directories.get(folder + "/");
-            if (storyDir == null || !storyDir.dir) continue;
-            List<Map.Entry<String, Entry>> entries = new ArrayList<>(list(resolver, tree, storyDir.id).entrySet());
-            Collections.sort(entries, Comparator.comparing(Map.Entry::getKey));
-            boolean isMain = MAIN_STORIES.equals(folder);
-            for (Map.Entry<String, Entry> file : entries) {
-                String name = file.getKey();
-                Entry entry = file.getValue();
-                if (!entry.dir && STORY_NAME.matcher(name).matches()) {
-                    if (scannedStories.containsKey(name)) {
-                        throw new JSONException("重复的剧情文件名 " + name);
+        Entry storyIndexEntry = null;
+        Map<String, Entry> scannedStoryPacks = new LinkedHashMap<>();
+        Entry storiesDir = directories.get("stories/");
+        if (storiesDir != null && storiesDir.dir) {
+            for (Map.Entry<String, Entry> item : list(resolver, tree, storiesDir.id).entrySet()) {
+                String name = item.getKey();
+                Entry entry = item.getValue();
+                if (entry.dir) {
+                    String sub = name.substring(0, name.length() - 1);
+                    if ("character".equals(sub) || "main-and-event".equals(sub)) {
+                        for (Map.Entry<String, Entry> child : list(resolver, tree, entry.id).entrySet()) {
+                            String childName = child.getKey();
+                            Entry childEntry = child.getValue();
+                            if (!childEntry.dir) {
+                                String rel = sub + "/" + childName;
+                                if (isSafeStoryPackPath(rel)) {
+                                    if (childEntry.size < 0L || childEntry.lastModified <= 0L) cacheable = false;
+                                    scannedStoryPacks.put(rel, childEntry);
+                                }
+                            }
+                        }
                     }
+                } else if ("story-index.json".equals(name)) {
                     if (entry.size < 0L || entry.lastModified <= 0L) cacheable = false;
-                    scannedStories.put(name, new ScannedStory(name, isMain, entry));
+                    storyIndexEntry = entry;
+                } else if (isSafeStoryPackPath(name)) {
+                    if (entry.size < 0L || entry.lastModified <= 0L) cacheable = false;
+                    scannedStoryPacks.put(name, entry);
                 }
             }
         }
 
         String fingerprint = cacheable
-                ? computeFingerprint(savedTree, configBytes, manifestBytes, textFiles, scannedStories)
+                ? computeFingerprint(savedTree, configBytes, manifestBytes, textFiles, storyIndexEntry, scannedStoryPacks)
                 : null;
         if (fingerprint != null) {
             Snapshot cached = tryLoadCache(context, fingerprint);
@@ -200,8 +191,6 @@ final class LocaleFiles {
             }
         }
 
-        JSONObject uiStoryPathsHolder = null;
-        JSONObject storyMetaPathsHolder = null;
         for (String folder : TEXT_FOLDERS) {
             out.write(',');
             writeJsonString(out, folder);
@@ -217,15 +206,6 @@ final class LocaleFiles {
                     writeJsonString(out, scanned.relativeName);
                     out.write(':');
                     out.write(raw, json.offset, json.length);
-                    if ("story-paths.json".equals(scanned.relativeName)) {
-                        if ("story-meta".equals(folder)) {
-                            storyMetaPathsHolder = new JSONObject(
-                                    new String(raw, json.offset, json.length, StandardCharsets.UTF_8));
-                        } else if ("ui".equals(folder)) {
-                            uiStoryPathsHolder = new JSONObject(
-                                    new String(raw, json.offset, json.length, StandardCharsets.UTF_8));
-                        }
-                    }
                 }
             }
             if (folder.equals("ui") && fileCount == 0) {
@@ -233,31 +213,51 @@ final class LocaleFiles {
             }
             writeAscii(out, "}}");
         }
-        out.write('}');
 
-        Map<String, Story> localStories = new LinkedHashMap<>();
-        for (ScannedStory scanned : scannedStories.values()) {
-            Uri document = DocumentsContract.buildDocumentUriUsingTree(tree, scanned.entry.id);
-            if (scanned.entry.size == 0L) {
-                throw new IOException("Cannot read " + scanned.name);
-            } else if (scanned.entry.size < 0L) {
-                try (InputStream stream = resolver.openInputStream(document)) {
-                    if (stream == null || stream.read() == -1) throw new IOException("Cannot read " + scanned.name);
-                }
+        Map<String, Uri> storyPackUris = new LinkedHashMap<>();
+        out.write(',');
+        writeJsonString(out, "stories");
+        writeAscii(out, ":{\"json\":{");
+        if (storyIndexEntry != null) {
+            byte[] raw = readRawBytes(resolver, tree, storyIndexEntry, MAX_JSON_BYTES);
+            ValidatedObject json = validateJsonObject(raw);
+            if (!json.empty) {
+                writeJsonString(out, "story-index.json");
+                out.write(':');
+                out.write(raw, json.offset, json.length);
+                storyPackUris = extractWhitelistedStoryPackUris(raw, json, tree, scannedStoryPacks);
             }
-            localStories.put(scanned.name, new Story(document, scanned.main, scanned.name));
         }
+        writeAscii(out, "}}}");
 
-        JSONObject pathIndex = resolveStoryPathsHolder(storyMetaPathsHolder, uiStoryPathsHolder);
-        StoryIndex storyIndex = buildStoryIndex(pathIndex, localStories);
-        Snapshot snapshot = new Snapshot(
-                out.toByteArray(),
-                storyIndex.byPath,
-                storyIndex.fallbackByName);
+        Snapshot snapshot = new Snapshot(out.toByteArray(), storyPackUris);
         if (fingerprint != null) {
             saveCache(context, fingerprint, snapshot);
         }
         return snapshot;
+    }
+
+    static Map<String, Uri> extractWhitelistedStoryPackUris(
+            byte[] raw, ValidatedObject json, Uri tree, Map<String, Entry> scannedStoryPacks) {
+        Map<String, Uri> whitelisted = new LinkedHashMap<>();
+        try {
+            JSONObject indexObj = new JSONObject(new String(raw, json.offset, json.length, StandardCharsets.UTF_8));
+            JSONArray packs = indexObj.optJSONArray("packs");
+            if (packs == null) return whitelisted;
+            for (int i = 0; i < packs.length(); i++) {
+                Object item = packs.opt(i);
+                if (!(item instanceof String)) continue;
+                String pack = (String) item;
+                if (!isSafeStoryPackPath(pack)) continue;
+                Entry entry = scannedStoryPacks.get(pack);
+                if (entry != null) {
+                    whitelisted.put(pack, DocumentsContract.buildDocumentUriUsingTree(tree, entry.id));
+                }
+            }
+        } catch (JSONException error) {
+            Log.w(TAG, "Ignoring malformed story-index.json packs list", error);
+        }
+        return whitelisted;
     }
 
     private static String computeFingerprint(
@@ -265,7 +265,8 @@ final class LocaleFiles {
             byte[] configBytes,
             byte[] manifestBytes,
             Map<String, List<ScannedFile>> textFiles,
-            Map<String, ScannedStory> scannedStories) {
+            Entry storyIndexEntry,
+            Map<String, Entry> scannedStoryPacks) {
         MessageDigest digest = sha256Digest();
         updateField(digest, "v", Integer.toString(CACHE_FORMAT_VERSION));
         updateField(digest, "tree", savedTree);
@@ -278,12 +279,17 @@ final class LocaleFiles {
                         + "\0" + file.entry.size + "\0" + file.entry.lastModified);
             }
         }
-        List<String> storyNames = new ArrayList<>(scannedStories.keySet());
-        Collections.sort(storyNames);
-        for (String name : storyNames) {
-            ScannedStory story = scannedStories.get(name);
-            updateField(digest, "s", (story.main ? "1:" : "0:") + story.name + "\0" + story.entry.id
-                    + "\0" + story.entry.size + "\0" + story.entry.lastModified);
+        if (storyIndexEntry != null) {
+            updateField(digest, "si", storyIndexEntry.id + "\0" + storyIndexEntry.size
+                    + "\0" + storyIndexEntry.lastModified);
+        } else {
+            updateField(digest, "si", "<absent>");
+        }
+        List<String> packNames = new ArrayList<>(scannedStoryPacks.keySet());
+        Collections.sort(packNames);
+        for (String rel : packNames) {
+            Entry entry = scannedStoryPacks.get(rel);
+            updateField(digest, "sp", rel + "\0" + entry.id + "\0" + entry.size + "\0" + entry.lastModified);
         }
         return toHex(digest.digest());
     }
@@ -328,71 +334,30 @@ final class LocaleFiles {
                 clearCache(context);
                 return null;
             }
-            Object rawStories = meta.opt("stories");
-            Object rawByPath = meta.opt("byPath");
-            Object rawFallback = meta.opt("fallback");
-            if (!(rawStories instanceof JSONArray) || !(rawByPath instanceof JSONArray)
-                    || !(rawFallback instanceof JSONArray)) {
+            Object rawPacks = meta.opt("storyPacks");
+            if (!(rawPacks instanceof JSONArray)) {
                 clearCache(context);
                 return null;
             }
-            JSONArray storiesArr = (JSONArray) rawStories;
-            List<Story> stories = new ArrayList<>(storiesArr.length());
-            for (int i = 0; i < storiesArr.length(); i++) {
-                Object rowObj = storiesArr.opt(i);
-                if (!(rowObj instanceof JSONArray) || ((JSONArray) rowObj).length() != 3) {
-                    clearCache(context);
-                    return null;
-                }
-                JSONArray row = (JSONArray) rowObj;
-                Object fileName = row.opt(0);
-                Object docUri = row.opt(1);
-                Object mainFlag = row.opt(2);
-                if (!(fileName instanceof String) || !(docUri instanceof String) || !(mainFlag instanceof Number)) {
-                    clearCache(context);
-                    return null;
-                }
-                stories.add(new Story(Uri.parse((String) docUri), ((Number) mainFlag).intValue() != 0, (String) fileName));
-            }
-            JSONArray byPathArr = (JSONArray) rawByPath;
-            Map<String, Story> storiesByPath = new LinkedHashMap<>();
-            for (int i = 0; i < byPathArr.length(); i++) {
-                Object rowObj = byPathArr.opt(i);
+            JSONArray packsArr = (JSONArray) rawPacks;
+            Map<String, Uri> storyPackUris = new LinkedHashMap<>();
+            for (int i = 0; i < packsArr.length(); i++) {
+                Object rowObj = packsArr.opt(i);
                 if (!(rowObj instanceof JSONArray) || ((JSONArray) rowObj).length() != 2) {
                     clearCache(context);
                     return null;
                 }
                 JSONArray row = (JSONArray) rowObj;
-                Object pathObj = row.opt(0);
-                Object idxObj = row.opt(1);
-                if (!(pathObj instanceof String) || !(idxObj instanceof Number)) {
+                Object relObj = row.opt(0);
+                Object uriObj = row.opt(1);
+                if (!(relObj instanceof String) || !(uriObj instanceof String)
+                        || !isSafeStoryPackPath((String) relObj)) {
                     clearCache(context);
                     return null;
                 }
-                int idx = ((Number) idxObj).intValue();
-                if (idx < 0 || idx >= stories.size()) {
-                    clearCache(context);
-                    return null;
-                }
-                storiesByPath.put((String) pathObj, stories.get(idx));
+                storyPackUris.put((String) relObj, Uri.parse((String) uriObj));
             }
-            JSONArray fallbackArr = (JSONArray) rawFallback;
-            Map<String, Story> fallbackStoriesByName = new LinkedHashMap<>();
-            for (int i = 0; i < fallbackArr.length(); i++) {
-                Object idxObj = fallbackArr.opt(i);
-                if (!(idxObj instanceof Number)) {
-                    clearCache(context);
-                    return null;
-                }
-                int idx = ((Number) idxObj).intValue();
-                if (idx < 0 || idx >= stories.size()) {
-                    clearCache(context);
-                    return null;
-                }
-                Story story = stories.get(idx);
-                fallbackStoriesByName.put(story.localFile, story);
-            }
-            return new Snapshot(catalog, storiesByPath, fallbackStoriesByName);
+            return new Snapshot(catalog, storyPackUris);
         } catch (IOException | JSONException | RuntimeException error) {
             Log.w(TAG, "Locale cache invalid or unreadable; rebuilding", error);
             clearCache(context);
@@ -417,22 +382,7 @@ final class LocaleFiles {
     }
 
     private static byte[] serializeCacheMeta(String fingerprint, Snapshot snapshot) {
-        List<Story> stories = new ArrayList<>();
-        IdentityHashMap<Story, Integer> storyIndices = new IdentityHashMap<>();
-        for (Story story : snapshot.storiesByPath.values()) {
-            if (!storyIndices.containsKey(story)) {
-                storyIndices.put(story, stories.size());
-                stories.add(story);
-            }
-        }
-        for (Story story : snapshot.fallbackStoriesByName.values()) {
-            if (!storyIndices.containsKey(story)) {
-                storyIndices.put(story, stories.size());
-                stories.add(story);
-            }
-        }
-
-        ByteArrayOutputStream out = new ByteArrayOutputStream(64 * 1024);
+        ByteArrayOutputStream out = new ByteArrayOutputStream(2048);
         writeAscii(out, "{\"cacheFormatVersion\":");
         writeAscii(out, Integer.toString(CACHE_FORMAT_VERSION));
         writeAscii(out, ",\"fingerprint\":");
@@ -442,35 +392,15 @@ final class LocaleFiles {
         writeAscii(out, ",\"catalogBytes\":");
         writeAscii(out, Integer.toString(snapshot.catalog.length));
 
-        writeAscii(out, ",\"stories\":[");
-        for (int i = 0; i < stories.size(); i++) {
-            if (i > 0) out.write(',');
-            Story story = stories.get(i);
-            out.write('[');
-            writeJsonString(out, story.localFile);
-            out.write(',');
-            writeJsonString(out, story.document.toString());
-            out.write(',');
-            out.write(story.main ? '1' : '0');
-            out.write(']');
-        }
-
-        writeAscii(out, "],\"byPath\":[");
-        int pathIdx = 0;
-        for (Map.Entry<String, Story> entry : snapshot.storiesByPath.entrySet()) {
-            if (pathIdx++ > 0) out.write(',');
+        writeAscii(out, ",\"storyPacks\":[");
+        int idx = 0;
+        for (Map.Entry<String, Uri> entry : snapshot.storyPackUris.entrySet()) {
+            if (idx++ > 0) out.write(',');
             out.write('[');
             writeJsonString(out, entry.getKey());
             out.write(',');
-            writeAscii(out, Integer.toString(storyIndices.get(entry.getValue())));
+            writeJsonString(out, entry.getValue().toString());
             out.write(']');
-        }
-
-        writeAscii(out, "],\"fallback\":[");
-        int fallbackIdx = 0;
-        for (Story story : snapshot.fallbackStoriesByName.values()) {
-            if (fallbackIdx++ > 0) out.write(',');
-            writeAscii(out, Integer.toString(storyIndices.get(story)));
         }
         writeAscii(out, "]}");
         return out.toByteArray();
@@ -521,90 +451,6 @@ final class LocaleFiles {
             out[i * 2 + 1] = HEX[b & 0x0F];
         }
         return new String(out, StandardCharsets.US_ASCII);
-    }
-
-    static JSONObject resolveStoryPathsHolder(JSONObject storyMetaHolder, JSONObject uiHolder) throws JSONException {
-        JSONObject holder = storyMetaHolder != null ? storyMetaHolder : uiHolder;
-        if (holder == null) return new JSONObject();
-        Object raw = holder.opt("storyPaths");
-        if (!(raw instanceof JSONObject)) {
-            throw new JSONException("剧情路径索引 storyPaths 必须是对象");
-        }
-        return (JSONObject) raw;
-    }
-
-    static JSONObject resolveStoryPaths(JSONObject storyMetaFiles, JSONObject uiFiles) throws JSONException {
-        JSONObject storyMetaHolder = storyMetaFiles != null && storyMetaFiles.has("story-paths.json")
-                ? storyMetaFiles.getJSONObject("story-paths.json") : null;
-        JSONObject uiHolder = uiFiles != null && uiFiles.has("story-paths.json")
-                ? uiFiles.getJSONObject("story-paths.json") : null;
-        return resolveStoryPathsHolder(storyMetaHolder, uiHolder);
-    }
-
-    // Mirrors PC story-paths.js validation and buildStoryRules routing.
-    static StoryIndex buildStoryIndex(JSONObject pathIndex, Map<String, Story> localStories) throws JSONException {
-        if (pathIndex == null) {
-            throw new JSONException("剧情路径索引 storyPaths 必须是对象");
-        }
-        Map<String, Story> byPath = new LinkedHashMap<>();
-        Map<String, String> owners = new LinkedHashMap<>();
-        Iterator<String> keys = pathIndex.keys();
-        while (keys.hasNext()) {
-            String file = keys.next();
-            Story story = localStories.get(file);
-            if (story == null) {
-                throw new JSONException("剧情路径缺少本地 BIN " + file);
-            }
-            Object rawPaths = pathIndex.opt(file);
-            if (!(rawPaths instanceof JSONArray) || ((JSONArray) rawPaths).length() == 0) {
-                throw new JSONException("剧情路径列表无效 " + file);
-            }
-            JSONArray paths = (JSONArray) rawPaths;
-            String sharedRoot = null;
-            Set<String> filePaths = new HashSet<>();
-            for (int i = 0; i < paths.length(); i++) {
-                Object rawPath = paths.opt(i);
-                if (!(rawPath instanceof String) || !VALID_STORY_PATH.matcher((String) rawPath).matches()) {
-                    throw new JSONException("非法剧情路径 " + file + " " + rawPath);
-                }
-                String path = (String) rawPath;
-                if (owners.containsKey(path)) {
-                    throw new JSONException("重复剧情路径 " + path + " " + owners.get(path) + " / " + file);
-                }
-                owners.put(path, file);
-                byPath.put(path, story);
-                filePaths.add(path);
-                int slash = path.lastIndexOf('/');
-                String remote = path.substring(slash + 1);
-                if (remote.equals(file)) continue;
-                String root = path.substring(0, slash + 1);
-                if (story.main || !SHARED_STORY_ROOTS.contains(root)) {
-                    throw new JSONException("仅初入手和个人剧情允许异名映射 " + path + " / " + file);
-                }
-                if (localStories.containsKey(remote) && !pathIndex.has(remote)) {
-                    throw new JSONException("剧情路径与未登记 BIN 自动匹配冲突 " + path + " / " + file);
-                }
-                sharedRoot = root;
-            }
-            if (sharedRoot != null) {
-                for (String path : filePaths) {
-                    String root = path.substring(0, path.lastIndexOf('/') + 1);
-                    if (!sharedRoot.equals(root)) {
-                        throw new JSONException("共享译件禁止混用剧情目录 " + file);
-                    }
-                }
-                if (!filePaths.contains(sharedRoot + file)) {
-                    throw new JSONException("共享译件缺少自身路径 " + file);
-                }
-            }
-        }
-        Map<String, Story> fallbackByName = new LinkedHashMap<>();
-        for (Map.Entry<String, Story> entry : localStories.entrySet()) {
-            if (!pathIndex.has(entry.getKey())) {
-                fallbackByName.put(entry.getKey(), entry.getValue());
-            }
-        }
-        return new StoryIndex(byPath, fallbackByName);
     }
 
     private static Map<String, Entry> list(ContentResolver resolver, Uri tree, String directoryId) throws IOException {
@@ -941,18 +787,6 @@ final class LocaleFiles {
         }
     }
 
-    private static final class ScannedStory {
-        final String name;
-        final boolean main;
-        final Entry entry;
-
-        ScannedStory(String name, boolean main, Entry entry) {
-            this.name = name;
-            this.main = main;
-            this.entry = entry;
-        }
-    }
-
     static final class Entry {
         final String id;
         final boolean dir;
@@ -967,37 +801,13 @@ final class LocaleFiles {
         }
     }
 
-    static final class Story {
-        final Uri document;
-        final boolean main;
-        final String localFile;
-
-        Story(Uri document, boolean main, String localFile) {
-            this.document = document;
-            this.main = main;
-            this.localFile = localFile;
-        }
-    }
-
-    static final class StoryIndex {
-        final Map<String, Story> byPath;
-        final Map<String, Story> fallbackByName;
-
-        StoryIndex(Map<String, Story> byPath, Map<String, Story> fallbackByName) {
-            this.byPath = byPath;
-            this.fallbackByName = fallbackByName;
-        }
-    }
-
     static final class Snapshot {
         final byte[] catalog;
-        final Map<String, Story> storiesByPath;
-        final Map<String, Story> fallbackStoriesByName;
+        final Map<String, Uri> storyPackUris;
 
-        Snapshot(byte[] catalog, Map<String, Story> storiesByPath, Map<String, Story> fallbackStoriesByName) {
+        Snapshot(byte[] catalog, Map<String, Uri> storyPackUris) {
             this.catalog = catalog;
-            this.storiesByPath = storiesByPath;
-            this.fallbackStoriesByName = fallbackStoriesByName;
+            this.storyPackUris = storyPackUris;
         }
     }
 }
