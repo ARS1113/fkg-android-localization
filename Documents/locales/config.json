@@ -6,5 +6,7 @@
   "_voiceSubtitleBoxOpacity": "语音字幕框背景不透明度（0 到 100，默认 50）",
   "voiceSubtitleBoxOpacity": 50,
   "_voiceSubtitleTextOpacity": "语音字幕文字不透明度（0 到 100，默认 100）",
-  "voiceSubtitleTextOpacity": 100
+  "voiceSubtitleTextOpacity": 100,
+  "_navigatorInteraction": "PC端引导员互动开关（实验性）：true 在骑士团/商店/交换所页面开启引导员触碰晃动与专属台词语音，false 关闭（默认）",
+  "navigatorInteraction": false
 }

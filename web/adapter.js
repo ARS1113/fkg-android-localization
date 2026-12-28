@@ -49,6 +49,7 @@
       voiceSubtitles: folders.voiceSubtitles !== false,
       voiceSubtitleBoxOpacity: folders.voiceSubtitleBoxOpacity,
       voiceSubtitleTextOpacity: folders.voiceSubtitleTextOpacity,
+      navigatorInteraction: folders.navigatorInteraction === true,
     });
     let catalogSent = false;
     window.addEventListener("message", (event) => {

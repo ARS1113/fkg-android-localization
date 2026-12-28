@@ -46,7 +46,9 @@
   "_voiceSubtitleBoxOpacity": "语音字幕框背景不透明度（0 到 100，默认 50）",
   "voiceSubtitleBoxOpacity": 50,
   "_voiceSubtitleTextOpacity": "语音字幕文字不透明度（0 到 100，默认 100）",
-  "voiceSubtitleTextOpacity": 100
+  "voiceSubtitleTextOpacity": 100,
+  "_navigatorInteraction": "PC端引导员互动开关（实验性）：true 在骑士团/商店/交换所页面开启引导员触碰晃动与专属台词语音，false 关闭（默认）",
+  "navigatorInteraction": false
 }
 ```
 
@@ -56,6 +58,7 @@
 | `voiceSubtitles` | `boolean` | `true` | 设为 `false` 时关闭首页与图鉴语音字幕框，并在启动期直接跳过 `voice-subtitles/` 目录读取以节省启动耗时与内存 |
 | `voiceSubtitleBoxOpacity` | `number` | `50` | 语音字幕框背景不透明度，取值范围 `0`–`100` |
 | `voiceSubtitleTextOpacity` | `number` | `100` | 语音字幕文字不透明度，取值范围 `0`–`100` |
+| `navigatorInteraction` | `boolean` | `false` | 实验性开关：设为 `true` 时在骑士团/商店/交换所顶层页面开启 PC 端同款引导员触屏点击/划动晃动及专属台词与语音（默认 `false` 关闭） |
 
 > 以 `_` 开头的字段仅作可读注释，客户端解析时会自动忽略。
 
@@ -86,8 +89,9 @@ Documents/
 
 ## 同步与更新记录
 
-- **2026-12-28（v0.7.1，架构去重、组合式匹配与实机问题修复同步）**：同步 PC 版 **0.7.1**（架构去重与组合式匹配 1～4 批优化、72 条多行能力措辞与 `スキル発動率:` 统一、PC 实机验收修复——含任务完成弹窗动态名、活动维护倒计时、活动货币交换所、素材仓库剩余经验、探索结算与突袭恢复模板统一、庭院 5 款小游戏 34 项任务组合匹配——及上下游模板口径对齐，升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
-  - **运行时与打包同步**：同步 7 份共享前端脚本并合并 4 份安卓专有脚本（完整保留全部 7 处安卓 SP 专属适配，`bootstrap.js` 体积保持 **501.5 KiB**）；`web/build-catalog.js` 接入合并菜单 `menus.json`、`equipmentSeriesBases`（195 套装备四件套展开）、`entryGroups`、`leaderCard.conditionGroups` 与 `{ stripReview: true }`；`prepare.py` 在打包角色分包时自动剥离 `loginBonusEntries` / `loginBonusReview` 复核字段并移除已退役的 `story-meta/`；`src/LocaleFiles.java` 移除 `story-meta` 扫描。
+- **2026-12-28（v0.7.1，架构去重、组合式匹配、实机问题修复与引导员互动开关）**：同步 PC 版 **0.7.1**（架构去重与组合式匹配 1～4 批优化、72 条多行能力措辞与 `スキル発動率:` 统一、PC 实机验收修复——含任务完成弹窗动态名、活动维护倒计时、活动货币交换所、素材仓库剩余经验、探索结算与突袭恢复模板统一、庭院 5 款小游戏 34 项任务组合匹配——上下游模板口径对齐及首页名次去冗余「第」字），并新增安卓端可选 PC 引导员互动开关（升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
+  - **运行时与打包同步**：同步 7 份共享前端脚本并合并 4 份安卓专有脚本（完整保留全部 7 处安卓 SP 专属适配，`bootstrap.js` 体积保持 **516.6 KiB**，< `1 MiB` 上限）；`web/build-catalog.js` 接入合并菜单 `menus.json`、`equipmentSeriesBases`（195 套装备四件套展开）、`entryGroups`、`leaderCard.conditionGroups` 与 `{ stripReview: true }`；`prepare.py` 在打包角色分包时自动剥离 `loginBonusEntries` / `loginBonusReview` 复核字段并移除已退役的 `story-meta/`；`src/LocaleFiles.java` 移除 `story-meta` 扫描、透传 `navigatorInteraction` 开关并升级 `CACHE_FORMAT_VERSION = 3`。
+  - **可选 PC 端引导员互动（默认关闭）**：在 `config.json` 新增 `"navigatorInteraction": false` 实验开关；开启后可在骑士团/商店/交换所顶层页面通过点击、跨区划动或原地来回摩擦触发与 PC 端一致的引导员晃动动画、表情切换、中文气泡及专属语音（内置顶层场景防误触与滤镜异常自动回退）。
   - **词库精简成效**：发布态 `Documents-locales.zip` 总文件数由 94 份进一步降至 **72 份（70 份紧凑 JSON＋清单＋配置）**，其中非分包 JSON 由 70 份合并为 **52 份**，角色分包由 9 份（4.43 MB）压缩至 **5 份（2.51 MB，-43.4%）**，与 PC `build-release-locales.mjs` 产出 70/70 份 JSON 逐字节一致。
 - **2026-12-28（v0.7.0，剧情 JSON 化按需分包＋12-28 同步）**：先同步 PC 端 2026-12-27/28 非剧情更新（受保护扭蛋页道具/角色浮窗、满血回合结束能力修订、相册与关卡剧情标题复用机制、花之记忆 2 条与鲸鱼艇任务全量 74 条相册标题及阅读条件），再完成 [FKG剧情JSON化与按需分包重构方案](../FKG插件更新计划汇总/FKG剧情JSON化与按需分包重构方案.md) 安卓端 AS1～AS3 改造（升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
   - **前端同源化与维护词库迁移（AS1）**：引入与 PC 逐字节一致的 `web/src/shared/story-schema.js` 与 `web/src/hooks/story.js`（**正式取消安卓 `story.js` 平台分叉，安卓专有 JS 文件由 8 份减至 7 份**）；`web/adapter.js` 监听 `story-pack-request` 按需拉取 `__fkg_localization__/stories/<pack>`；`prepare.py` 注入 `story-schema.js` 至 `bootstrap.js`（502.1 KiB）并将维护版 `stories/` 自动打包为 **9 份紧凑剧情分包（`stories-001..009.json`，含 16 位双 SHA-256 指纹 `fp`）＋ 1 份数字索引 `story-index.json`**，与 PC `build-release-locales.mjs` 92/92 份 JSON 逐字节一致；镜像同步全部 30 份双语剧情（962 篇 / 1,068 路径，含联动《再度启程》后篇 5 话）并彻底移除 957 份旧 `.bin`、`story-paths.json` 与 `story-meta/speakers/`，`Documents-locales.zip` 总文件数由 1,055 骤降至 **94 份（-91.1%）**。
@@ -139,7 +143,7 @@ Documents/
 - `Documents/locales/zh-CN/` 应与 PC 仓库 `locales/zh-CN/`（维护版 v2＋双语剧情 `stories/`）保持逐文件一致；`Documents/locales/config.json` 为安卓独有配置，切勿被覆盖删除。
 - `web/src/shared/locale-schema.js`、`web/src/shared/story-schema.js` 与 `web/src/hooks/story.js` 与 PC 仓库对应文件保持逐字节一致；`locale-schema.js` 与 `story-schema.js` 由 `prepare.py` 注入在 `build-catalog.js` 之前。
 - `web/src/` 中以下 7 个文件包含安卓专有改动，从 PC 版同步代码时需保留对应适配：
-  1. `web/src/core/bootstrap.js`（装备素材出售/合成排序键回退）
+  1. `web/src/core/bootstrap.js`（装备素材出售/合成排序键回退 + 可选 `navigatorInteraction` PC 引导员触屏互动开关）
   2. `web/src/hooks/dialogs.js`（购买华灵石顶部 `expiration_text` 的 SP 坐标定位）
   3. `web/src/hooks/layouter.js`（安卓 SP 专属文字边界覆盖与礼物箱 SP 主标题缩字）
   4. `web/src/hooks/menus.js`（手机端排序/筛选按钮与礼物箱排序弹窗适配）

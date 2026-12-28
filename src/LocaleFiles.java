@@ -35,7 +35,7 @@ final class LocaleFiles {
     private static final String CACHE_DIR_NAME = "fkg-locale-cache";
     private static final String CACHE_META_FILE = "cache-meta.json";
     private static final String CACHE_CATALOG_FILE = "catalog.json";
-    private static final int CACHE_FORMAT_VERSION = 2;
+    private static final int CACHE_FORMAT_VERSION = 3;
     private static final String[] TEXT_FOLDERS = {
             "ui", "stages", "items", "equipment", "garden", "archive",
             "flower-memory", "skills", "characters", "voice-subtitles"
@@ -102,6 +102,11 @@ final class LocaleFiles {
         if (ui == null || !ui.dir) throw new FileNotFoundException("Missing zh-CN/ui and others");
 
         boolean voiceSubtitles = !Boolean.FALSE.equals(config.opt("voiceSubtitles"));
+        Object navigatorInteractionRaw = config.opt("navigatorInteraction");
+        if (config.has("navigatorInteraction") && !(navigatorInteractionRaw instanceof Boolean)) {
+            throw new JSONException("config.json: navigatorInteraction must be a boolean");
+        }
+        boolean navigatorInteraction = Boolean.TRUE.equals(navigatorInteractionRaw);
         boolean cacheable = true;
         byte[] manifestBytes = null;
         Entry manifestEntry = root.get("catalog-manifest.json");
@@ -177,6 +182,8 @@ final class LocaleFiles {
         ByteArrayOutputStream out = new ByteArrayOutputStream(voiceSubtitles ? 1024 * 1024 : 512 * 1024);
         writeAscii(out, "{\"voiceSubtitles\":");
         writeAscii(out, voiceSubtitles ? "true" : "false");
+        writeAscii(out, ",\"navigatorInteraction\":");
+        writeAscii(out, navigatorInteraction ? "true" : "false");
         for (String key : new String[] {"voiceSubtitleBoxOpacity", "voiceSubtitleTextOpacity"}) {
             Object opacity = config.opt(key);
             if (opacity instanceof Number) {

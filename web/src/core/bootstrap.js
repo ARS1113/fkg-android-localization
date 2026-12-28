@@ -2,6 +2,178 @@
   "use strict";
   const ns = window.__FKG_L10N__;
 
+  function canUseShakeBreast(game, navigator) {
+    if (!navigator?._bodyImageSprite?.bitmap?.texture) return false;
+    const navNs = game?.UIcomponent?.Navigation;
+    const consts = game?.consts?.ConstNavigationCharacter;
+    if (!navNs?.ShakeBreast) return false;
+    const type = navigator._navigaterType;
+    const legacyTypes = [
+      consts?.NAVIGATION_CHARACTER_TYPE_NAZUNA_NORMAL,
+      consts?.NAVIGATION_CHARACTER_TYPE_NAZUNA_DEFAULT,
+      consts?.NAVIGATION_CHARACTER_TYPE_NAZUNA_SKIN,
+      consts?.NAVIGATION_CHARACTER_TYPE_PADDINGTON,
+      consts?.NAVIGATION_CHARACTER_TYPE_ARCHA,
+      consts?.NAVIGATION_CHARACTER_TYPE_TENRAI,
+    ];
+    if (type != null && legacyTypes.includes(type)) return true;
+    return Boolean(navNs.ShakeBreastParameterTable?.Instance?.getFindById?.(type));
+  }
+
+  function finishNavigatorWithoutShake(navigator) {
+    if (navigator._fkgShakeFallbackTimer !== undefined) {
+      clearTimeout(navigator._fkgShakeFallbackTimer);
+      navigator._fkgShakeFallbackTimer = undefined;
+    }
+    if (navigator._shakeBreast) {
+      try {
+        navigator.removeChild?.(navigator._shakeBreast);
+        navigator._shakeBreast.destroy?.();
+      } catch {}
+      navigator._shakeBreast = null;
+    }
+    if (navigator._characterBase == null || navigator._fkgShakeFallbackDone) return;
+    navigator._fkgShakeFallbackDone = true;
+    navigator._reservationExecuteEvent?.dispatch?.();
+    navigator.checkCompleteAllFileLoaded?.();
+  }
+
+  function installNavigatorInteraction(game) {
+    if (ns.config?.navigatorInteraction !== true) return;
+    const navCtor = game?.UIcomponent?.Navigation?.NavigationCharacter;
+    if (!navCtor?.prototype) return;
+
+    ns.patchProto(navCtor, "ifLoadedThenShow", "android-nav-interaction:ifLoadedThenShow", (original) => function (...args) {
+      if (this.isLoaded && !this._isMypage && Boolean(this._balloon?.parent) &&
+          !this._shakeBreast && canUseShakeBreast(game, this)) {
+        try {
+          this.shakeSetting();
+          if (this._shakeBreast && !this._shakeBreast._loadComp) {
+            this._fkgShakeFallbackTimer = setTimeout(() => {
+              this._fkgShakeFallbackTimer = undefined;
+              if (this._characterBase != null && this._shakeBreast && !this._shakeBreast._loadComp && this.alpha === 0) {
+                finishNavigatorWithoutShake(this);
+              }
+            }, 3000);
+          }
+          return;
+        } catch (error) {
+          console.warn("[FKG 汉化] 引导员互动初始化失败，已回退原版显示", error);
+          finishNavigatorWithoutShake(this);
+          return;
+        }
+      }
+      return original.apply(this, args);
+    });
+
+    ns.patchProto(navCtor, "shakeSetting", "android-nav-interaction:shakeSetting", (original) => function (...args) {
+      const result = original.apply(this, args);
+      const shake = this._shakeBreast;
+      if (shake && !shake._fkgTouchBound && typeof shake.on === "function") {
+        shake._fkgTouchBound = true;
+        const touchState = { inside: false, lastX: 0, lastY: 0, lastAt: 0 };
+        const isTopSceneNavigator = () => {
+          const main = window.game?.GameMain?.getSharedInstance?.();
+          const top = main?._sceneList?.[main?._nowSceneIndex];
+          if (!top?._nowLayer) return true;
+          for (let node = this; node; node = node.parent) {
+            if (node === top._nowLayer) return true;
+          }
+          return false;
+        };
+        const isPointInBreast = (event) => {
+          const point = event?.data?.global;
+          if (!point || typeof point.x !== "number" || typeof point.y !== "number") return false;
+          const target = shake._breastSprite ?? shake;
+          if (typeof target.containsPoint === "function") return Boolean(target.containsPoint(point));
+          const bounds = target.getBounds?.();
+          return Boolean(bounds?.contains?.(point.x, point.y));
+        };
+        const resetTouch = () => {
+          touchState.inside = false;
+        };
+        shake.on("pointerdown", (event) => {
+          if (event?.data?.pointerType === "mouse") return;
+          if (!isTopSceneNavigator()) return;
+          const point = event?.data?.global;
+          touchState.inside = true;
+          touchState.lastX = point?.x ?? 0;
+          touchState.lastY = point?.y ?? 0;
+          touchState.lastAt = Date.now();
+          this.onMouseOverBreast(event);
+        });
+        shake.on("pointermove", (event) => {
+          if (event?.data?.pointerType === "mouse") return;
+          if (shake.worldVisible === false || !isTopSceneNavigator()) {
+            resetTouch();
+            return;
+          }
+          if (!isPointInBreast(event)) {
+            touchState.inside = false;
+            return;
+          }
+          const point = event.data.global;
+          const now = Date.now();
+          if (!touchState.inside) {
+            touchState.inside = true;
+            if (now - touchState.lastAt >= 60) {
+              touchState.lastX = point.x;
+              touchState.lastY = point.y;
+              touchState.lastAt = now;
+              this.onMouseOverBreast(event);
+            }
+            return;
+          }
+          const dx = point.x - touchState.lastX;
+          const dy = point.y - touchState.lastY;
+          if (dx * dx + dy * dy >= 784 && now - touchState.lastAt >= 110) {
+            touchState.lastX = point.x;
+            touchState.lastY = point.y;
+            touchState.lastAt = now;
+            this.onMouseOverBreast(event);
+          }
+        });
+        shake.on("pointerup", resetTouch);
+        shake.on("pointerupoutside", resetTouch);
+        shake.on("pointercancel", resetTouch);
+      }
+      return result;
+    });
+
+    ns.patchProto(navCtor, "onMouseOverBreast", "android-nav-interaction:onMouseOverBreast", (original) => function (...args) {
+      if (!this._shakeBreast || !this._balloon?.balloonText) return;
+      return original.apply(this, args);
+    });
+
+    ns.patchProto(navCtor, "shakeBrestFilterLoadComplete", "android-nav-interaction:filterDone", (original) => function (...args) {
+      if (this._fkgShakeFallbackTimer !== undefined) {
+        clearTimeout(this._fkgShakeFallbackTimer);
+        this._fkgShakeFallbackTimer = undefined;
+      }
+      return original.apply(this, args);
+    });
+
+    ns.patchProto(navCtor, "destroy", "android-nav-interaction:destroy", (original) => function (...args) {
+      if (this._fkgShakeFallbackTimer !== undefined) {
+        clearTimeout(this._fkgShakeFallbackTimer);
+        this._fkgShakeFallbackTimer = undefined;
+      }
+      return original.apply(this, args);
+    });
+
+    const shakeCtor = game?.UIcomponent?.Navigation?.ShakeBreast;
+    ns.patchProto(shakeCtor, "loadCompFilterTex", "android-nav-interaction:loadCompFilterTex", (original) => function (...args) {
+      try {
+        return original.apply(this, args);
+      } catch (error) {
+        console.warn("[FKG 汉化] 引导员互动滤镜渲染失败，已回退原版显示", error);
+        if (this.parent && this.parent._shakeBreast === this) {
+          finishNavigatorWithoutShake(this.parent);
+        }
+      }
+    });
+  }
+
   function installAvailable() {
     const game = typeof root === "undefined" ? window.root : root;
     ns.api.installGachaScope(game);
@@ -41,6 +213,7 @@
       ns.api.installClaimText(game);
     }
     ns.api.installNavigationHelp(game);
+    installNavigatorInteraction(game);
     ns.api.installFairyTextMetrics(window.fgui?.GTextField);
     ns.api.installTexturePadding(window.fgui?.UITextField?.prototype);
     for (const constructor of [window.MultiStyleText, game?.util?.MultiStyleText]) {
