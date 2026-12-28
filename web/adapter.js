@@ -1,3 +1,27 @@
+  const safeStoryPack = /^(?:stories-\d{3}|(?:character|main-and-event)\/[a-z0-9][a-z0-9_-]*)\.json$/u;
+
+  async function handleStoryPackRequest(message, send) {
+    const requestId = typeof message.requestId === "string" ? message.requestId : "";
+    const pack = typeof message.pack === "string" ? message.pack : "";
+    if (!requestId || requestId.length > 128) return;
+    if (!safeStoryPack.test(pack)) {
+      send({ type: "story-pack-response", requestId, pack, error: "非法剧情分包路径" });
+      return;
+    }
+    try {
+      const url = new URL("__fkg_localization__/stories/" + pack, location.href);
+      const response = await fetch(url, { cache: "no-store", credentials: "omit" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const rawText = await response.text();
+      const bytes = typeof TextEncoder !== "undefined" ? new TextEncoder().encode(rawText).length : rawText.length;
+      const data = JSON.parse(rawText.replace(/^\uFEFF/u, ""));
+      if (!data || Array.isArray(data) || typeof data !== "object") throw new Error("剧情分包必须是 JSON 对象");
+      send({ type: "story-pack-response", requestId, pack, data, bytes });
+    } catch (error) {
+      send({ type: "story-pack-response", requestId, pack, error: String(error) });
+    }
+  }
+
   async function loadAndroidFont(send) {
     try {
       const url = new URL("__fkg_localization__/NotoSansSC.ttf", location.href);
@@ -26,13 +50,19 @@
       voiceSubtitleBoxOpacity: folders.voiceSubtitleBoxOpacity,
       voiceSubtitleTextOpacity: folders.voiceSubtitleTextOpacity,
     });
-    const onCatalogRequest = (event) => {
-      if (event.source !== window || event.origin !== location.origin ||
-          event.data?.channel !== channel || event.data.type !== "catalog-request") return;
-      window.removeEventListener("message", onCatalogRequest);
-      send({ ...catalog, type: "catalog" });
-    };
-    window.addEventListener("message", onCatalogRequest);
+    let catalogSent = false;
+    window.addEventListener("message", (event) => {
+      const message = event.data;
+      if (event.source !== window || event.origin !== location.origin || message?.channel !== channel) return;
+      if (message.type === "story-pack-request") {
+        void handleStoryPackRequest(message, send);
+        return;
+      }
+      if (message.type === "catalog-request" && !catalogSent) {
+        catalogSent = true;
+        send({ ...catalog, type: "catalog" });
+      }
+    });
     ns.api.start();
 
     const addInputHintStyle = () => {

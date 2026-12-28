@@ -22,12 +22,18 @@ HOOK = "Lfkg/localization/GameLocalization;"
 LAUNCHER_CATEGORY = "android.intent.category.LAUNCHER"
 
 SCHEMA_VERSION = 2
-LOCALE_BUILD_VERSION = "0.6.3"
+STORY_SCHEMA_VERSION = 1
+LOCALE_BUILD_VERSION = "0.7.0"
 DEFAULT_TARGET_BYTES = 512 * 1024
 DEFAULT_SOFT_MAX_BYTES = 1024 * 1024
 DEFAULT_HARD_MAX_BYTES = 2 * 1024 * 1024
 VOICE_RESOURCE_RE = re.compile(r"^[cf]/[1-9]\d*/[a-z0-9_]+$")
-STORY_FILENAME_RE = re.compile(r"^[a-f0-9]{32}\.bin$")
+STORY_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+STORY_PATH_RE = re.compile(r"^assets/event/(?:[a-zA-Z0-9_-]+/)*[a-f0-9]{32}\.bin$")
+STORY_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+SHA256_FULL_RE = re.compile(r"^[a-f0-9]{64}$")
+STORY_CATEGORIES = ("character", "main-and-event")
+SHARED_PATH_ROOTS = ("assets/event/new/", "assets/event/story/")
 COPY_JSON_FOLDERS = (
     "ui and others",
     "stages",
@@ -39,7 +45,6 @@ COPY_JSON_FOLDERS = (
     "flower-memory",
     "skills",
 )
-STORY_FOLDERS = ("character story", "main and event story")
 
 
 def replace_once(path, original, replacement):
@@ -367,6 +372,281 @@ def pack_voice_subtitles(voice_map, target_bytes, soft_max_bytes, hard_max_bytes
     return bundles
 
 
+def extract_story_line_zh(line, label):
+    if isinstance(line, str) and line.strip():
+        return line
+    if isinstance(line, dict) and is_non_empty_str(line.get("zh")):
+        return line["zh"]
+    raise ValueError(f"Invalid story line in {label}")
+
+
+def extract_story_choices_zh(choices, label):
+    if choices is None:
+        return []
+    if not isinstance(choices, list):
+        raise ValueError(f"Invalid story choices in {label}")
+    result = []
+    for group_idx, group in enumerate(choices):
+        if not isinstance(group, list) or not group:
+            raise ValueError(f"Invalid story choice group #{group_idx} in {label}")
+        options = []
+        for opt_idx, opt in enumerate(group):
+            if isinstance(opt, str) and opt.strip():
+                options.append(opt)
+            elif isinstance(opt, dict) and is_non_empty_str(opt.get("zh")):
+                options.append(opt["zh"])
+            else:
+                raise ValueError(f"Invalid story choice option #{group_idx}.{opt_idx} in {label}")
+        result.append(options)
+    return result
+
+
+def extract_story_full_skip_zh(full_skip, label):
+    if full_skip is None:
+        return None
+    if isinstance(full_skip, str) and full_skip.strip():
+        return full_skip
+    if isinstance(full_skip, dict) and is_non_empty_str(full_skip.get("zh")):
+        return full_skip["zh"]
+    raise ValueError(f"Invalid story fullSkip in {label}")
+
+
+def extract_story_short_fp(entry, label):
+    fp = entry.get("sourceFingerprint")
+    if fp is None:
+        return None
+    if not isinstance(fp, dict) or fp.get("version") != 1:
+        raise ValueError(f"Invalid sourceFingerprint in {label}")
+    text_sha = fp.get("textSha256")
+    struct_sha = fp.get("structureSha256")
+    if not isinstance(text_sha, str) or not SHA256_FULL_RE.match(text_sha):
+        raise ValueError(f"Invalid textSha256 in {label}")
+    if not isinstance(struct_sha, str) or not SHA256_FULL_RE.match(struct_sha):
+        raise ValueError(f"Invalid structureSha256 in {label}")
+    return [text_sha[:16], struct_sha[:16]]
+
+
+def validate_speaker_map(speakers, label):
+    if speakers is None:
+        return {}
+    if not isinstance(speakers, dict):
+        raise ValueError(f"Invalid speakers map in {label}")
+    clean = {}
+    for k, v in speakers.items():
+        if not is_non_empty_str(k) or not is_non_empty_str(v):
+            raise ValueError(f"Invalid speaker entry {k!r} in {label}")
+        clean[k] = v
+    return clean
+
+
+def pack_stories(story_dir, target_bytes, soft_max_bytes, hard_max_bytes):
+    maint_files = [rel for rel in list_json_recursive(story_dir) if rel != "story-index.json"]
+    if not maint_files:
+        raise FileNotFoundError(f"Missing maintenance story JSON files in {story_dir}")
+
+    seen_story_ids = {}
+    seen_paths = {}
+    items = []
+    for rel in maint_files:
+        doc = read_json(story_dir / rel)
+        if not isinstance(doc, dict) or doc.get("schemaVersion") != STORY_SCHEMA_VERSION:
+            raise ValueError(f"Invalid story schemaVersion: stories/{rel}")
+        category = doc.get("category")
+        slug = doc.get("slug")
+        stories = doc.get("stories")
+        if category not in STORY_CATEGORIES or not isinstance(slug, str) or not STORY_SLUG_RE.match(slug):
+            raise ValueError(f"Invalid story category/slug: stories/{rel}")
+        expected_rel = f"{category}/{slug}.json"
+        if rel != expected_rel:
+            raise ValueError(f"Story path mismatch: expected stories/{expected_rel}, got stories/{rel}")
+        if not isinstance(stories, dict) or not stories:
+            raise ValueError(f"Empty stories object: stories/{rel}")
+        file_speakers = validate_speaker_map(doc.get("speakers"), f"stories/{rel}")
+
+        for story_id in sorted(stories.keys()):
+            if not STORY_ID_RE.match(story_id):
+                raise ValueError(f"Invalid storyId {story_id!r} in stories/{rel}")
+            if story_id in seen_story_ids:
+                raise ValueError(f"Duplicate storyId {story_id}: {seen_story_ids[story_id]} / stories/{rel}")
+            seen_story_ids[story_id] = f"stories/{rel}"
+
+            entry = stories[story_id]
+            label = f"stories/{rel}#{story_id}"
+            if not isinstance(entry, dict):
+                raise ValueError(f"Invalid story entry: {label}")
+            paths = entry.get("paths")
+            if not isinstance(paths, list) or not paths:
+                raise ValueError(f"Missing paths in {label}")
+            self_file = f"{story_id}.bin"
+            shared_root = None
+            file_paths = set()
+            for p in paths:
+                if not isinstance(p, str) or not STORY_PATH_RE.match(p):
+                    raise ValueError(f"Invalid story path {p!r} in {label}")
+                if p in seen_paths:
+                    raise ValueError(f"Duplicate story path {p}: {seen_paths[p]} / {label}")
+                seen_paths[p] = label
+                file_paths.add(p)
+                slash = p.rfind("/")
+                remote = p[slash + 1:]
+                if remote != self_file:
+                    root_prefix = p[:slash + 1]
+                    if category != "character" or root_prefix not in SHARED_PATH_ROOTS:
+                        raise ValueError(f"Disallowed shared path {p} in {label}")
+                    shared_root = root_prefix
+            if shared_root is not None:
+                for p in file_paths:
+                    if p[:p.rfind("/") + 1] != shared_root:
+                        raise ValueError(f"Mixed shared roots in {label}")
+                if shared_root + self_file not in file_paths:
+                    raise ValueError(f"Shared story missing self path in {label}")
+
+            raw_lines = entry.get("lines")
+            if not isinstance(raw_lines, list) or not raw_lines:
+                raise ValueError(f"Missing lines in {label}")
+            lines = [extract_story_line_zh(line, label) for line in raw_lines]
+            choices = extract_story_choices_zh(entry.get("choices"), label)
+            full_skip = extract_story_full_skip_zh(entry.get("fullSkip"), label)
+            local_speakers = validate_speaker_map(entry.get("speakers"), label) if "speakers" in entry else None
+            if local_speakers == {}:
+                local_speakers = None
+            fp = extract_story_short_fp(entry, label)
+            items.append({
+                "relPath": rel,
+                "storyId": story_id,
+                "paths": sorted(paths),
+                "fileSpeakers": file_speakers,
+                "localSpeakers": local_speakers,
+                "fp": fp,
+                "lines": lines,
+                "choices": choices,
+                "fullSkip": full_skip,
+            })
+
+    def canonical_speaker_key(speakers_map):
+        sorted_map = {k: speakers_map[k] for k in sorted(speakers_map.keys())}
+        return compact_json_bytes(sorted_map).decode("utf-8"), sorted_map
+
+    def make_pack_doc(speakers, stories):
+        return {
+            "schemaVersion": STORY_SCHEMA_VERSION,
+            "bundle": "stories",
+            "speakers": speakers,
+            "stories": stories,
+        }
+
+    def make_compact_story(item, group_id):
+        compact = {}
+        if group_id is not None:
+            compact["s"] = group_id
+        if item["fp"] is not None:
+            compact["fp"] = item["fp"]
+        if item["localSpeakers"]:
+            compact["speakers"] = {k: item["localSpeakers"][k] for k in sorted(item["localSpeakers"].keys())}
+        compact["lines"] = item["lines"]
+        if item["choices"]:
+            compact["choices"] = item["choices"]
+        if item["fullSkip"] is not None:
+            compact["fullSkip"] = item["fullSkip"]
+        return compact
+
+    packs = []
+    pack_names = []
+    pack_meta = {}
+    by_path = {}
+    pack_no = 1
+    current_speakers = {}
+    speaker_key_to_group = {}
+    current_stories = {}
+    current_story_count = 0
+
+    def flush_pack():
+        nonlocal pack_no, current_speakers, speaker_key_to_group, current_stories, current_story_count
+        if not current_story_count:
+            return
+        pack_name = f"stories-{pack_no:03d}.json"
+        doc = make_pack_doc(current_speakers, current_stories)
+        buf = compact_json_bytes(doc)
+        size = len(buf)
+        if size >= hard_max_bytes:
+            raise ValueError(f"Story bundle exceeds hard limit {hard_max_bytes} B: {pack_name} ({size} B)")
+        if current_story_count > 1 and size > soft_max_bytes:
+            raise ValueError(f"Story bundle exceeds soft limit {soft_max_bytes} B: {pack_name} ({size} B)")
+        digest = sha256_bytes(buf)
+        packs.append((pack_name, buf, digest, current_story_count))
+        pack_names.append(pack_name)
+        pack_meta[pack_name] = {"bytes": size, "sha256": digest, "stories": current_story_count}
+        pack_no += 1
+        current_speakers = {}
+        speaker_key_to_group = {}
+        current_stories = {}
+        current_story_count = 0
+
+    def ensure_speaker_group(speakers_map):
+        if not speakers_map:
+            return None
+        key, sorted_map = canonical_speaker_key(speakers_map)
+        if key in speaker_key_to_group:
+            return speaker_key_to_group[key]
+        group_id = f"g{len(speaker_key_to_group)}"
+        speaker_key_to_group[key] = group_id
+        current_speakers[group_id] = sorted_map
+        return group_id
+
+    for item in items:
+        file_speakers = item["fileSpeakers"]
+        if file_speakers:
+            s_key, _ = canonical_speaker_key(file_speakers)
+            preview_group = speaker_key_to_group.get(s_key, f"g{len(speaker_key_to_group)}")
+        else:
+            preview_group = None
+        candidate_story = make_compact_story(item, preview_group)
+        if current_story_count > 0:
+            added_speakers_bytes = (
+                len(compact_json_bytes(file_speakers)) + 16
+                if preview_group is not None and preview_group not in current_speakers
+                else 0
+            )
+            projected_bytes = (
+                len(compact_json_bytes(make_pack_doc(current_speakers, current_stories)))
+                + len(compact_json_bytes(candidate_story))
+                + 48
+                + added_speakers_bytes
+            )
+            if projected_bytes > target_bytes:
+                flush_pack()
+
+        group_id = ensure_speaker_group(file_speakers)
+        current_stories[item["storyId"]] = make_compact_story(item, group_id)
+        current_story_count += 1
+
+        pack_idx = pack_no - 1
+        self_file = f"{item['storyId']}.bin"
+        for asset_path in item["paths"]:
+            remote_file = asset_path[asset_path.rfind("/") + 1:]
+            by_path[asset_path] = pack_idx if remote_file == self_file else [pack_idx, item["storyId"]]
+
+    flush_pack()
+
+    sorted_by_path = {k: by_path[k] for k in sorted(by_path.keys())}
+    index_doc = {
+        "schemaVersion": STORY_SCHEMA_VERSION,
+        "kind": "story-index",
+        "counts": {
+            "stories": len(items),
+            "paths": len(sorted_by_path),
+            "packs": len(pack_names),
+        },
+        "packs": pack_names,
+        "packMeta": pack_meta,
+        "byPath": sorted_by_path,
+    }
+    index_buf = compact_json_bytes(index_doc)
+    if len(index_buf) >= hard_max_bytes:
+        raise ValueError(f"Story index exceeds hard limit {hard_max_bytes} B ({len(index_buf)} B)")
+    return index_doc, index_buf, packs
+
+
 def package_documents_zip(
     documents_zip,
     prebuilt_locales=None,
@@ -445,14 +725,24 @@ def package_documents_zip(
         voice_bundle_manifest.append({"path": rel_path, "bytes": len(buf), "sha256": digest, "keys": keys})
         file_entries.append({"path": rel_path, "bytes": len(buf), "sha256": digest})
 
-    story_files = []
-    for folder in STORY_FOLDERS:
-        folder_dir = src_zh / folder
-        if not folder_dir.is_dir():
-            continue
-        for path in sorted(folder_dir.iterdir(), key=lambda item: item.name):
-            if path.is_file() and STORY_FILENAME_RE.match(path.name):
-                story_files.append((f"locales/zh-CN/{folder}/{path.name}", path))
+    story_index_doc, story_index_buf, story_packs = pack_stories(
+        src_zh / "stories", target_bytes, soft_max_bytes, hard_max_bytes
+    )
+    story_bundle_manifest = []
+    story_bundle_bytes = 0
+    for pack_name, buf, digest, story_count in story_packs:
+        rel_path = f"zh-CN/stories/{pack_name}"
+        zip_blobs[f"locales/{rel_path}"] = buf
+        total_json_bytes += len(buf)
+        story_bundle_bytes += len(buf)
+        story_bundle_manifest.append({"path": rel_path, "bytes": len(buf), "sha256": digest, "stories": story_count})
+        file_entries.append({"path": rel_path, "bytes": len(buf), "sha256": digest})
+    index_rel = "zh-CN/stories/story-index.json"
+    index_digest = sha256_bytes(story_index_buf)
+    zip_blobs[f"locales/{index_rel}"] = story_index_buf
+    total_json_bytes += len(story_index_buf)
+    story_index_bytes = len(story_index_buf)
+    file_entries.append({"path": index_rel, "bytes": story_index_bytes, "sha256": index_digest})
 
     file_entries.sort(key=lambda item: item["path"])
     manifest = {
@@ -469,8 +759,11 @@ def package_documents_zip(
             "jsonFiles": len(file_entries),
             "characterBundles": len(char_bundle_manifest),
             "voiceBundles": len(voice_bundle_manifest),
+            "storyBundles": len(story_bundle_manifest),
             "otherJsonFiles": other_json_files,
-            "storyBins": len(story_files),
+            "storyBins": 0,
+            "stories": story_index_doc["counts"]["stories"],
+            "storyPaths": story_index_doc["counts"]["paths"],
             "characterVariants": len(character_records),
             "uniqueMasterCharacterIds": unique_master_ids,
             "voiceKeys": len(voice_map),
@@ -479,10 +772,13 @@ def package_documents_zip(
             "jsonBytes": total_json_bytes,
             "characterBundleBytes": character_bundle_bytes,
             "voiceBundleBytes": voice_bundle_bytes,
+            "storyBundleBytes": story_bundle_bytes,
+            "storyIndexBytes": story_index_bytes,
         },
         "bundles": {
             "characters": char_bundle_manifest,
             "voice-subtitles": voice_bundle_manifest,
+            "stories": story_bundle_manifest,
         },
         "files": file_entries,
     }
@@ -491,7 +787,6 @@ def package_documents_zip(
 
     all_entries = [("locales/config.json", config_file)]
     all_entries.extend((name, None) for name in zip_blobs)
-    all_entries.extend(story_files)
     all_entries.sort(key=lambda item: item[0])
 
     with ZipFile(documents_zip, "w", ZIP_DEFLATED) as output:
@@ -508,9 +803,9 @@ def package_locales(decoded, documents_zip, prebuilt_locales=None, target_bytes=
     assets.mkdir(parents=True, exist_ok=True)
     web = PLUGIN / "web"
     modules = json.loads((web / "runtime-order.json").read_text(encoding="utf-8"))
-    schema, builder, *runtime, adapter = [
+    locale_schema, story_schema, builder, *runtime, adapter = [
         (web / name).read_text(encoding="utf-8-sig").rstrip()
-        for name in ("src/shared/locale-schema.js", "build-catalog.js", *modules, "adapter.js")
+        for name in ("src/shared/locale-schema.js", "src/shared/story-schema.js", "build-catalog.js", *modules, "adapter.js")
     ]
     css = (web / "src/hooks/input-hint.css").read_text(encoding="utf-8-sig")
     shutil.copyfile(web / "fonts/NotoSansSC.ttf", assets / "NotoSansSC.ttf")
@@ -523,7 +818,7 @@ def package_locales(decoded, documents_zip, prebuilt_locales=None, target_bytes=
   window[marker] = true;
 
 """
-    bootstrap = "\n\n".join([guard, schema, builder, *runtime, f"const inputHintCss = {json.dumps(css)};", adapter])
+    bootstrap = "\n\n".join([guard, locale_schema, story_schema, builder, *runtime, f"const inputHintCss = {json.dumps(css)};", adapter])
     (assets / "bootstrap.js").write_text(bootstrap + "\n})();\n", encoding="utf-8")
     return package_documents_zip(
         documents_zip,
