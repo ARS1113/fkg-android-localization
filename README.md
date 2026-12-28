@@ -89,7 +89,7 @@ Documents/
 
 ## 同步与更新记录
 
-- **2026-12-28（v0.7.1，架构去重、组合式匹配、实机问题修复与引导员互动开关）**：同步 PC 版 **0.7.1**（架构去重与组合式匹配 1～4 批优化、72 条多行能力措辞与 `スキル発動率:` 统一、PC 实机验收修复——含任务完成弹窗动态名、活动维护倒计时、活动货币交换所、素材仓库剩余经验、探索结算与突袭恢复模板统一、庭院 5 款小游戏 34 项任务组合匹配——上下游模板口径对齐及首页名次去冗余「第」字），并新增安卓端可选 PC 引导员互动开关（升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
+- **2026-12-28（v0.7.1，架构去重、组合式匹配、实机问题修复与引导员互动开关）**：同步 PC 版 **0.7.1**（架构去重与组合式匹配 1～4 批优化、72 条多行能力措辞与 `スキル発動率:` 统一、PC 实机验收修复——含任务完成弹窗动态名、活动维护倒计时、活动货币交换所、素材仓库剩余经验、探索结算与突袭恢复模板统一、庭院 5 款小游戏 34 项任务组合匹配——上下游模板口径对齐、`ミズウォルム` 统一音译为「米兹沃尔姆」及首页名次去冗余「第」字），并新增安卓端可选 PC 引导员互动开关（升级时请**覆盖安装新版 APK**，并**先移出旧 `Documents/locales/zh-CN` 再放入新版 `zh-CN` 与 `catalog-manifest.json`**）：
   - **运行时与打包同步**：同步 7 份共享前端脚本并合并 4 份安卓专有脚本（完整保留全部 7 处安卓 SP 专属适配，`bootstrap.js` 体积保持 **516.6 KiB**，< `1 MiB` 上限）；`web/build-catalog.js` 接入合并菜单 `menus.json`、`equipmentSeriesBases`（195 套装备四件套展开）、`entryGroups`、`leaderCard.conditionGroups` 与 `{ stripReview: true }`；`prepare.py` 在打包角色分包时自动剥离 `loginBonusEntries` / `loginBonusReview` 复核字段并移除已退役的 `story-meta/`；`src/LocaleFiles.java` 移除 `story-meta` 扫描、透传 `navigatorInteraction` 开关并升级 `CACHE_FORMAT_VERSION = 3`。
   - **可选 PC 端引导员互动（默认关闭）**：在 `config.json` 新增 `"navigatorInteraction": false` 实验开关；开启后可在骑士团/商店/交换所顶层页面通过点击、跨区划动或原地来回摩擦触发与 PC 端一致的引导员晃动动画、表情切换、中文气泡及专属语音（内置顶层场景防误触与滤镜异常自动回退）。
   - **词库精简成效**：发布态 `Documents-locales.zip` 总文件数由 94 份进一步降至 **72 份（70 份紧凑 JSON＋清单＋配置）**，其中非分包 JSON 由 70 份合并为 **52 份**，角色分包由 9 份（4.43 MB）压缩至 **5 份（2.51 MB，-43.4%）**，与 PC `build-release-locales.mjs` 产出 70/70 份 JSON 逐字节一致。
